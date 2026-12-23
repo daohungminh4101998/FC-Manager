@@ -1,14 +1,16 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useForm } from 'react-hook-form';
-import { Plus, Pencil, Ban, RotateCcw, Phone } from 'lucide-react';
+import { Plus, Pencil, Ban, RotateCcw, Phone, KeyRound } from 'lucide-react';
+import { accountService } from '../services/accountService';
 import { playerService } from '../services/playerService';
-import type { Player, PlayerFormData, Position } from '../types';
+import type { Player, PlayerAccount, PlayerFormData, Position } from '../types';
 import { Modal } from '../components/ui/Modal';
 import { Button } from '../components/ui/Button';
 import { Input, Select } from '../components/ui/FormControls';
 import { Badge } from '../components/ui/Badge';
 import { SearchInput } from '../components/ui/SearchInput';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { ResetPasswordDialog } from '../components/players/ResetPasswordDialog';
 import { InviteCodeCard } from '../components/teams/InviteCodeCard';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -42,6 +44,9 @@ export const PlayersPage: React.FC = () => {
   const [checkingDeletability, setCheckingDeletability] = useState(false);
   const [canHardDelete, setCanHardDelete] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // By player id. Only admins load it, to offer resetting a player's password.
+  const [accounts, setAccounts] = useState<Map<string, PlayerAccount>>(new Map());
+  const [resetTarget, setResetTarget] = useState<{ player: Player; account: PlayerAccount } | null>(null);
 
   const {
     register,
@@ -56,6 +61,19 @@ export const PlayersPage: React.FC = () => {
   }, [teamId]);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    accountService
+      .getPlayerAccounts(teamId)
+      .then((list) => setAccounts(new Map(list.map((a) => [a.playerId, a]))))
+      .catch((err) => console.error('Failed to load player accounts', err));
+  }, [isAdmin, teamId]);
+
+  const openResetPassword = (player: Player) => {
+    const account = accounts.get(player.id);
+    if (account) setResetTarget({ player, account });
+  };
 
   const openCreate = () => {
     setEditingPlayer(null);
@@ -231,6 +249,15 @@ export const PlayersPage: React.FC = () => {
                     <div className="flex items-center gap-1 shrink-0">
                       {statusFilter === 'active' ? (
                         <>
+                          {accounts.has(p.id) && (
+                            <button
+                              onClick={() => openResetPassword(p)}
+                              title="Đặt lại mật khẩu"
+                              className="w-10 h-10 rounded-lg text-white/40 hover:text-amber-400 hover:bg-amber-500/10 transition-all flex items-center justify-center"
+                            >
+                              <KeyRound className="w-4 h-4" />
+                            </button>
+                          )}
                           <button
                             onClick={() => openEdit(p)}
                             className="w-10 h-10 rounded-lg text-white/40 hover:text-blue-400 hover:bg-blue-500/10 transition-all flex items-center justify-center"
@@ -318,6 +345,15 @@ export const PlayersPage: React.FC = () => {
                           <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
                             {statusFilter === 'active' ? (
                               <>
+                                {accounts.has(p.id) && (
+                                  <button
+                                    onClick={() => openResetPassword(p)}
+                                    title="Đặt lại mật khẩu"
+                                    className="p-1.5 rounded-lg text-white/40 hover:text-amber-400 hover:bg-amber-500/10 transition-all"
+                                  >
+                                    <KeyRound className="w-4 h-4" />
+                                  </button>
+                                )}
                                 <button
                                   onClick={() => openEdit(p)}
                                   className="p-1.5 rounded-lg text-white/40 hover:text-blue-400 hover:bg-blue-500/10 transition-all"
@@ -444,6 +480,14 @@ export const PlayersPage: React.FC = () => {
             ← Quay lại vô hiệu hóa
           </button>
         </ConfirmDialog>
+      )}
+
+      {resetTarget && (
+        <ResetPasswordDialog
+          account={resetTarget.account}
+          playerName={resetTarget.player.name}
+          onClose={() => setResetTarget(null)}
+        />
       )}
     </div>
   );

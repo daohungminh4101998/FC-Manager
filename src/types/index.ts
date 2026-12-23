@@ -166,6 +166,14 @@ export interface AuthUser {
   /** null only for SuperAdmin */
   teamId: string | null;
   teamName: string | null;
+  /** Still on a password someone else set; the app only offers changing it. */
+  mustChangePassword: boolean;
+}
+
+/** What the registration form may know before the person has an account. */
+export interface RegistrationInfo {
+  team: Pick<Team, 'id' | 'name'>;
+  players: Pick<Player, 'id' | 'name' | 'jerseyNumber'>[];
 }
 
 export type RegisterPayload = {
@@ -175,6 +183,13 @@ export type RegisterPayload = {
   playerId: string;
   inviteCode: string;
 };
+
+/** A player's login account, as seen by the team's admin. */
+export interface PlayerAccount {
+  id: string;
+  username: string;
+  playerId: string;
+}
 
 export interface AdminAccount {
   id: string;

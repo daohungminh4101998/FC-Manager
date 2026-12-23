@@ -1,15 +1,12 @@
 import type { Team, TeamSummary } from '../types';
+import { callAccounts } from '../apis/accounts';
 import { supabaseClient } from '../apis/common';
+import { randomCode } from '../utils/randomCode';
 
 // No 0/O, 1/I/L — invite codes get read aloud and retyped from chat messages.
 const INVITE_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const INVITE_CODE_LENGTH = 8;
 const MAX_CODE_ATTEMPTS = 5;
-
-function generateInviteCode(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(INVITE_CODE_LENGTH));
-  return Array.from(bytes, (b) => INVITE_CODE_ALPHABET[b % INVITE_CODE_ALPHABET.length]).join('');
-}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mapTeamRow(row: any): Team {
@@ -32,7 +29,7 @@ async function withInviteCode(
   write: (code: string) => PromiseLike<{ data: unknown; error: { code?: string; message: string } | null }>
 ): Promise<Team> {
   for (let attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt++) {
-    const { data, error } = await write(generateInviteCode());
+    const { data, error } = await write(randomCode(INVITE_CODE_ALPHABET, INVITE_CODE_LENGTH));
     if (!error) return mapTeamRow(data);
     if (isDuplicate(error, 'teams_name_key')) throw new Error('Tên đội đã tồn tại');
     if (!isDuplicate(error, 'teams_invite_code_key')) throw error;
@@ -42,9 +39,10 @@ async function withInviteCode(
 
 export const teamService = {
   getAll: async (): Promise<TeamSummary[]> => {
+    // login(count) would need read access to every login column, password_hash included.
     const { data, error } = await supabaseClient
       .from('teams')
-      .select('*, players(count), login(count)')
+      .select('*, players(count), login(id)')
       .eq('login.role', 'Admin')
       .order('created_at');
 
@@ -53,7 +51,7 @@ export const teamService = {
     return (data ?? []).map((row) => ({
       ...mapTeamRow(row),
       playerCount: row.players?.[0]?.count ?? 0,
-      adminCount: row.login?.[0]?.count ?? 0,
+      adminCount: row.login?.length ?? 0,
     }));
   },
 
@@ -64,29 +62,14 @@ export const teamService = {
     return data ? mapTeamRow(data) : null;
   },
 
-  // Only active teams accept registrations, so a deactivated team's code
-  // behaves exactly like one that does not exist.
-  getByInviteCode: async (code: string): Promise<Team | null> => {
-    const { data, error } = await supabaseClient
-      .from('teams')
-      .select('*')
-      .eq('invite_code', code.trim().toUpperCase())
-      .eq('is_active', true)
-      .maybeSingle();
-
-    if (error) throw error;
-    return data ? mapTeamRow(data) : null;
-  },
-
   create: (name: string): Promise<Team> =>
     withInviteCode((code) =>
       supabaseClient.from('teams').insert({ name: name.trim(), invite_code: code }).select().single()
     ),
 
+  // Through a function because a team's Admin may change the code but nothing else on the team.
   regenerateInviteCode: (id: string): Promise<Team> =>
-    withInviteCode((code) =>
-      supabaseClient.from('teams').update({ invite_code: code }).eq('id', id).select().single()
-    ),
+    withInviteCode((code) => supabaseClient.rpc('set_invite_code', { p_team_id: id, p_code: code })),
 
   rename: async (id: string, name: string): Promise<void> => {
     const { error } = await supabaseClient.from('teams').update({ name: name.trim() }).eq('id', id);
@@ -102,11 +85,9 @@ export const teamService = {
     if (error) throw error;
   },
 
-  // Irreversible. Runs as a single DB transaction (see delete_team in
-  // supabase/migrations/01_multi_team_expand.sql) so a failure can't leave a
-  // half-deleted team behind.
+  // Irreversible. The Edge Function runs the delete_team DB function, a single
+  // transaction, so a failure can't leave a half-deleted team behind.
   deletePermanently: async (id: string): Promise<void> => {
-    const { error } = await supabaseClient.rpc('delete_team', { p_team_id: id });
-    if (error) throw error;
+    await callAccounts('deleteTeam', { teamId: id });
   },
 };

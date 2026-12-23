@@ -12,7 +12,7 @@ interface ProtectedRouteProps {
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles, requireAuth }) => {
-  const { user, isAuthenticated, isReady } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const location = useLocation();
   const { addToast } = useToast();
   const mustAuthenticate = requireAuth || !!allowedRoles;
@@ -30,8 +30,8 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
     return <Navigate to="/login" state={{ from: location.pathname + location.search }} replace />;
   }
 
-  if (!isReady) {
-    return null;
+  if (user?.mustChangePassword && location.pathname !== '/change-password') {
+    return <Navigate to="/change-password" state={{ from: location.pathname + location.search }} replace />;
   }
 
   if (!isRoleAllowed) {

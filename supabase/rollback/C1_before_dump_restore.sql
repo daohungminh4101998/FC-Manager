@@ -1,7 +1,7 @@
--- C1 — Chuẩn bị trước khi nạp lại một file backups/backup-*-editor.sql.
+-- C1 — Chuẩn bị trước khi nạp lại một file backup. Xem supabase/README.md.
 --
--- Chỉ dùng khi A và B không cứu được. Xem supabase/README.md.
--- Gỡ những thứ khiến file backup không nạp được. Không xóa bản sao lưu nào.
+-- Gỡ những thứ khiến file backup không nạp được. Không xóa bản sao lưu nào, nhưng app
+-- ngừng hoạt động từ lúc này cho tới khi nạp xong backup và chạy lại file 04, 05.
 
 begin;
 
@@ -24,8 +24,24 @@ begin
 end;
 $$;
 
--- File backup tạo trước đợt nhiều đội không biết các đối tượng này nên không tự xóa.
--- Với file backup tạo sau đợt này, chính nó sẽ tạo lại chúng.
+-- Khóa quyền truy cập trước khi gỡ policy, để dữ liệu không hở ra trong lúc chờ.
+revoke all on all tables in schema public from anon, authenticated;
+
+-- File backup cũ không biết các đối tượng này nên không tự xóa. File backup mới sẽ tự
+-- tạo lại chúng.
+do $$
+declare
+  p record;
+begin
+  for p in select policyname, tablename from pg_policies where schemaname = 'public' loop
+    execute format('drop policy %I on public.%I', p.policyname, p.tablename);
+  end loop;
+end;
+$$;
+drop schema if exists private cascade;
+drop function if exists public.set_invite_code(uuid, text);
+drop function if exists public.check_in(uuid, text);
+drop function if exists public.get_registration_info(text);
 drop function if exists public.delete_team(uuid);
 drop table if exists public.teams cascade;
 

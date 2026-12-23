@@ -1,4 +1,5 @@
-import type { AdminAccount } from '../types';
+import type { AdminAccount, PlayerAccount } from '../types';
+import { callAccounts } from '../apis/accounts';
 import { supabaseClient } from '../apis/common';
 
 const ADMIN_COLUMNS = 'id, username, is_active, created_at';
@@ -13,8 +14,9 @@ function mapAdminRow(row: any): AdminAccount {
   };
 }
 
-// Team admin accounts, managed by the super admin. Every write is filtered by
-// role = 'Admin' so it can never touch the super admin or a player account.
+// Team admin accounts, managed by the super admin, and players' passwords, managed by
+// their team's admin. Everything that touches a password or creates/deletes an account
+// goes through the "accounts" Edge Function, which checks who is asking.
 export const accountService = {
   getAdmins: async (teamId: string): Promise<AdminAccount[]> => {
     const { data, error } = await supabaseClient
@@ -28,27 +30,12 @@ export const accountService = {
     return (data ?? []).map(mapAdminRow);
   },
 
-  createAdmin: async (teamId: string, username: string, password: string): Promise<AdminAccount> => {
-    const { data, error } = await supabaseClient
-      .from('login')
-      .insert({ username: username.trim(), password_hash: password, role: 'Admin', team_id: teamId })
-      .select(ADMIN_COLUMNS)
-      .single();
+  createAdmin: async (teamId: string, username: string, password: string): Promise<AdminAccount> =>
+    mapAdminRow(await callAccounts('createAdmin', { teamId, username, password })),
 
-    if (error) {
-      if (error.code === '23505') throw new Error('Tên đăng nhập đã tồn tại');
-      throw error;
-    }
-    return mapAdminRow(data);
-  },
-
-  resetPassword: async (id: string, password: string): Promise<void> => {
-    const { error } = await supabaseClient
-      .from('login')
-      .update({ password_hash: password })
-      .eq('id', id)
-      .eq('role', 'Admin');
-    if (error) throw error;
+  /** A player gets it as a temporary password and must change it; an admin keeps it. */
+  resetPassword: async (id: string, newPassword: string): Promise<void> => {
+    await callAccounts('resetPassword', { accountId: id, newPassword });
   },
 
   setActive: async (id: string, isActive: boolean): Promise<void> => {
@@ -61,7 +48,17 @@ export const accountService = {
   },
 
   delete: async (id: string): Promise<void> => {
-    const { error } = await supabaseClient.from('login').delete().eq('id', id).eq('role', 'Admin');
+    await callAccounts('deleteAdmin', { accountId: id });
+  },
+
+  getPlayerAccounts: async (teamId: string): Promise<PlayerAccount[]> => {
+    const { data, error } = await supabaseClient
+      .from('login')
+      .select('id, username, player_id')
+      .eq('team_id', teamId)
+      .eq('role', 'Player');
+
     if (error) throw error;
+    return (data ?? []).map((row) => ({ id: row.id, username: row.username, playerId: row.player_id }));
   },
 };

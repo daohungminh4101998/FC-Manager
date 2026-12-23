@@ -1,0 +1,28 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  // Chỉ dùng để chạy Supabase trên máy (npx supabase start) và deploy Edge Function.
+  // Những mục không ghi ở đây dùng giá trị mặc định. Cài đặt của production nằm trên
+  // Supabase Dashboard, đừng chạy `supabase config push`.
+  "project_id": "FC-Manager",
+
+  "db": {
+    "major_version": 17,
+    // File SQL nằm trong supabase/sql và được chạy tay theo README. Giữ false: Supabase nối
+    // với repo trên GitHub, bật lên thì merge vào main có thể tự chạy SQL trên production.
+    "migrations": { "enabled": false },
+    "seed": { "enabled": false }
+  },
+
+  "auth": {
+    // Tài khoản chỉ được tạo qua Edge Function "accounts" (cần mã mời, hoặc là SuperAdmin).
+    "enable_signup": false,
+    "minimum_password_length": 6
+  },
+
+  "functions": {
+    "accounts": {
+      // Hàm tự xác thực người gọi, vì đăng ký bằng mã mời thì chưa có phiên đăng nhập.
+      "verify_jwt": false
+    }
+  }
+}

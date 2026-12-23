@@ -7,8 +7,7 @@ import { Input, Select } from '../components/ui/FormControls';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { authService } from '../services/authService';
-import { teamService } from '../services/teamService';
-import type { Player, Team } from '../types';
+import type { RegistrationInfo } from '../types';
 
 interface RegisterFormData {
   username: string;
@@ -22,11 +21,11 @@ export const RegisterPage: React.FC = () => {
   const { addToast } = useToast();
   const navigate = useNavigate();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [availablePlayers, setAvailablePlayers] = useState<Player[]>([]);
+  const [availablePlayers, setAvailablePlayers] = useState<RegistrationInfo['players']>([]);
   const [inviteCode, setInviteCode] = useState('');
   const [isCheckingCode, setIsCheckingCode] = useState(false);
   // Set once the invite code is accepted; until then no player names are shown.
-  const [team, setTeam] = useState<Team | null>(null);
+  const [team, setTeam] = useState<RegistrationInfo['team'] | null>(null);
 
   const {
     register,
@@ -42,13 +41,13 @@ export const RegisterPage: React.FC = () => {
     e.preventDefault();
     setIsCheckingCode(true);
     try {
-      const found = await teamService.getByInviteCode(inviteCode);
+      const found = await authService.getRegistrationInfo(inviteCode);
       if (!found) {
         addToast('Mã mời không hợp lệ', 'error');
         return;
       }
-      setAvailablePlayers(await authService.getAvailablePlayersForRegistration(found.id));
-      setTeam(found);
+      setAvailablePlayers(found.players);
+      setTeam(found.team);
     } catch {
       addToast('Không thể kiểm tra mã mời. Vui lòng thử lại!', 'error');
     } finally {

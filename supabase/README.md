@@ -1,8 +1,12 @@
 # Database: triển khai và quay lại
 
-Các file SQL được chạy tay: mở Supabase > SQL Editor, dán **cả file**, bấm Run. Mỗi file nằm trong một transaction, có lỗi thì database giữ nguyên.
+Các file SQL được chạy tay: mở Supabase > SQL Editor, dán **cả file**, bấm Run. Mỗi file nằm trong một transaction, có lỗi thì database giữ nguyên. Supabase cảnh báo lệnh xóa ("destructive") thì cứ xác nhận.
 
-Supabase có thể hiện cảnh báo trước khi chạy. Cảnh báo lệnh xóa ("destructive") thì cứ xác nhận. Cảnh báo bảng mới chưa bật RLS thì chọn **chạy mà không bật RLS**: app không dùng RLS, bật lên là app không đọc được bảng `teams` và không thấy đội nào. Lỡ bật thì chạy `alter table public.teams disable row level security;`.
+- `sql/`: chạy theo thứ tự số. `01`, `02` (nhiều đội bóng) đã chạy xong, chỉ còn trong lịch sử git. Không có file `03`.
+- **Không đặt file SQL trong `supabase/migrations/`.** Supabase đang nối với repo này trên GitHub và tự chạy mọi file trong thư mục đó lên production khi có merge vào `main`.
+- `functions/accounts/`: Edge Function đăng ký, đổi và đặt lại mật khẩu, tạo và xóa Admin, xóa vĩnh viễn đội.
+- `rollback/`: các script quay lại.
+- `config.jsonc`: chỉ để chạy trên máy và deploy function. **Không chạy `supabase config push`**: lệnh đó ghi đè cài đặt của production.
 
 ## File backup
 
@@ -59,83 +63,80 @@ openssl req -x509 -newkey rsa:4096 -days 36500 -subj "/CN=fc-manager-backup" \
 | Lỗi xảy ra khi | Cách làm |
 |---|---|
 | Workflow backup báo lỗi | Không có gì bị lộ hay mất, chỉ thiếu bản backup hôm đó. Sửa rồi chạy lại. **Không revert `backup.yml`**: bản cũ sẽ lại đưa mật khẩu lên repo công khai |
-| Quên mật khẩu admin vừa đổi | Chạy lệnh (1), không lưu mật khẩu vào file |
-| Cần lại một file backup `.sql` cũ đã xóa khỏi `backups/` | Chạy lệnh (2) |
-
-```sql
--- (1)
-update public.login set password_hash = '<mật khẩu mới>', updated_at = now() where username = '<tên đăng nhập>';
-```
+| Cần lại một file backup `.sql` cũ đã xóa khỏi `backups/` | Chạy lệnh bên dưới |
 
 ```bash
-# (2) Lấy từ lịch sử git, lưu ra ngoài repo
+# Lấy từ lịch sử git, lưu ra ngoài repo
 F=backups/backup-<ngày>.sql
 git show "$(git log -1 --diff-filter=D --format=%h -- "$F")^:$F" > ~/"$(basename "$F")"
 ```
 
-## Triển khai nhiều đội bóng
+## Chuyển sang Supabase Auth và RLS
 
-Làm đúng thứ tự. Đẩy code lên `main` là Vercel tự deploy, nên **file `01` phải chạy trước khi merge**.
+Chọn một buổi tối không có trận. Tới hết bước 6, app cũ vẫn chạy bình thường. Đẩy code lên `main` là Vercel tự deploy, nên **không merge trước bước 6**.
 
-1. **Sao lưu.** GitHub > Actions > "Supabase Auto Backup" > Run workflow, đợi có file mới trong `backups/`. Đánh dấu bản code đang chạy:
+1. **Sao lưu.** GitHub > Actions > "Supabase Auto Backup" > Run workflow, rồi giải mã thử file mới.
+2. **Chạy `sql/04_auth_expand.sql`.**
+3. **Cài đặt Supabase > Authentication > Sign In / Providers:**
+   - Tắt "Allow new users to sign up". Tài khoản chỉ được tạo qua mã mời hoặc bởi SuperAdmin.
+   - Provider Email: **để bật**, "Minimum password length" là 6, không yêu cầu thêm loại ký tự.
+4. **Deploy Edge Function** từ thư mục repo, ở nhánh có code mới. `<ref>` là phần `xxxx` trong `https://xxxx.supabase.co`:
    ```bash
-   git fetch origin && git tag pre-multi-team origin/main && git push origin pre-multi-team
+   npx supabase login
+   npx supabase functions deploy accounts --project-ref <ref> --no-verify-jwt --use-api
    ```
-2. **Chạy `migrations/01_multi_team_expand.sql`**, rồi chạy câu kiểm tra. Cột `rls` phải là `false`, `thieu_doi` phải là `0`:
-   ```sql
-   select t.name, t.invite_code,
-     (select relrowsecurity from pg_class where oid = 'public.teams'::regclass) as rls,
-     (select count(*) from players where team_id = t.id) as cau_thu,
-     (select count(*) from matches where team_id = t.id) as tran_dau,
-     (select count(*) from login   where team_id = t.id) as tai_khoan,
-     (select count(*) from players where team_id is null) + (select count(*) from matches where team_id is null) as thieu_doi
-   from teams t;
+5. **Chuyển tài khoản.** Lấy secret key ở Supabase > Project Settings > API Keys. Script hỏi địa chỉ project và secret key, rồi in mật khẩu tạm **một lần duy nhất**: lưu ngay vào trình quản lý mật khẩu. Cần Node 22.18 trở lên.
+   ```bash
+   npm ci
+   node scripts/migrate-accounts.mjs
    ```
-   Mở app đang chạy, kiểm tra vẫn bình thường.
-3. **Merge vào `main`**, đợi Vercel deploy xong. Đăng nhập bằng `admin`: thấy đội FC Anh Em với đủ dữ liệu.
-4. **Chạy `migrations/02_multi_team_finalize.sql`.** Kiểm tra: `select username, role, team_id from login where role in ('SuperAdmin', 'Admin');` phải ra đúng một dòng `admin | SuperAdmin | NULL`. Tải lại app: `admin` vào trang Quản lý đội.
-5. **Đổi mật khẩu super admin** bằng dòng lệnh ở cuối file `02` (chạy riêng dòng đó, không lưu mật khẩu vào file).
-6. **Tạo tài khoản admin riêng cho FC Anh Em** trong trang Quản lý đội.
+6. **Merge vào `main`**, đợi Vercel deploy xong. Đăng nhập bằng SuperAdmin và một Admin với mật khẩu tạm, đổi mật khẩu, xem đủ dữ liệu.
+7. **Chạy `sql/05_auth_enforce.sql`.** Báo "Còn ... tài khoản chưa chuyển" nghĩa là có người vừa đăng ký bằng app cũ: chạy lại bước 5 rồi chạy lại file này.
+8. **Kiểm tra**, rồi gửi mật khẩu tạm riêng cho từng người:
+   - Lệnh này phải trả về lỗi `permission denied`, không được trả về dữ liệu. `<key>` là `VITE_PRIVATE_KEY`:
+     ```bash
+     curl -s "https://<ref>.supabase.co/rest/v1/login?select=username" -H "apikey: <key>"
+     ```
+   - Supabase > Advisors > Security: không còn cảnh báo bảng chưa bật RLS.
+   - Chạy lại workflow backup và giải mã thử: file mới phải có các dòng `INSERT INTO auth.users`. Thiếu phần này thì nạp lại backup xong sẽ không ai đăng nhập được.
+   - Hôm sau: `backups/` có thêm file `.sql.cms`, và `select jobname, schedule, active from cron.job;` cho kết quả như trước.
+9. **Sau khoảng 1 tuần ổn định: chạy `sql/06_auth_cleanup.sql`** để xóa hẳn mật khẩu cũ. Từ đây không quay về app cũ được nữa.
 
-Từ bước 3, ai chưa đăng nhập sẽ không xem được dữ liệu nữa. Cầu thủ chưa có tài khoản cần mã mời của đội (trang Cầu thủ) để đăng ký.
+Ai đang mở sẵn app cũ sẽ gặp lỗi sau bước 7 cho tới khi tải lại trang.
 
-## Quay lại bản cũ
+## Quay lại
 
 | Lỗi xảy ra khi | Cách làm |
 |---|---|
-| Đang chạy `01` hoặc `02` | Không cần làm gì, transaction đã tự hủy |
-| Sau `01`, chưa merge | Chạy `A` |
-| Đã deploy, chưa chạy `02` | Quay lại code là đủ. Chạy thêm `A` nếu muốn gỡ hẳn |
-| Sau `02` | Quay lại code, chạy `A` **ngay sau đó**, rồi đăng xuất và đăng nhập lại `admin` |
-| Dữ liệu bị sai hoặc mất | Như trên, chạy thêm `B` |
-| `A` hoặc `B` không chạy được | Nạp lại file backup, xem bên dưới |
+| Đang chạy `04`, `05` hoặc `06` | Không cần làm gì, transaction đã tự hủy |
+| Sau `04`, hoặc sau khi chuyển tài khoản | Không cần làm gì, app cũ không dùng tới các phần này |
+| Đã deploy app mới, chưa chạy `05` | Quay lại code |
+| Sau `05`, có màn hình thiếu dữ liệu hoặc không lưu được | Chạy `D`. Sửa policy trong file `04`, chạy lại `04` rồi `05` là khóa lại |
+| Sau `05`, app mới hỏng nặng | Chạy `E`, rồi quay lại code |
+| Sau `06` | Không về app cũ được. Vẫn dùng được `D`; cuối cùng là nạp lại file backup |
 
-**Quay lại code:** mở pull request đã merge trên GitHub > **Revert** > merge pull request vừa tạo; Vercel sẽ deploy lại bản cũ. Muốn nhanh hơn thì bấm Vercel > Deployments > Instant Rollback trước, rồi vẫn phải Revert trên GitHub. Lưu ý workflow sao lưu commit vào `main` mỗi ngày nên "bản deploy liền trước" có thể đã là bản nhiều đội: chọn đúng bản trước lúc merge.
+- `rollback/D_disable_rls.sql`: vẫn dùng app mới, người chưa đăng nhập vẫn bị chặn, nhưng mọi người đã đăng nhập xem và sửa được dữ liệu của mọi đội. Chỉ để tạm.
+- `rollback/E_back_to_old_app.sql`: về hẳn app cũ. **Mở lại toàn bộ lỗ hổng cũ**, chỉ dùng khi không còn cách khác. Không mất dữ liệu đã nhập. Mọi người dùng lại mật khẩu cũ; tài khoản tạo từ app mới phải được đặt mật khẩu bằng SQL (lệnh ở cuối file). Nút "Xóa vĩnh viễn" đội sẽ báo lỗi. Muốn đi tiếp thì làm lại từ bước 5.
 
-**Các script trong `rollback/`**
+**Quay lại code:** mở pull request đã merge trên GitHub > **Revert** > merge pull request vừa tạo; Vercel sẽ deploy lại bản cũ. Revert xong kiểm tra `backup.yml` **không** bị đổi về bản chưa mã hóa.
 
-- `A_revert_structure.sql`: gỡ cấu trúc nhiều đội, **giữ** dữ liệu mới của FC Anh Em. Xóa các đội khác và các admin tạo thêm khỏi app; tất cả được chụp lại trước trong schema `backup_before_rollback`.
-- `B_restore_data.sql`: chạy sau `A`. Đưa dữ liệu về đúng như trước `01`, **bỏ** mọi thứ nhập sau đó (kể cả mật khẩu đã đổi).
+### Nạp lại file backup (cách cuối cùng)
 
-Sau `A`, thứ duy nhất còn sót là giá trị `SuperAdmin` trong enum `user_role` (Postgres không cho xóa). App cũ không bị ảnh hưởng.
-
-**Nạp lại file backup (cách cuối cùng)**
+App ngừng hoạt động trong lúc làm. Dùng được cho cả project Supabase trống.
 
 1. Chạy `rollback/C1_before_dump_restore.sql`.
-2. Giải mã file backup (xem mục File backup), mở file `-editor.sql`, **xóa 3 dòng** bắt đầu bằng `DROP SCHEMA IF EXISTS public`, `CREATE SCHEMA public`, `COMMENT ON SCHEMA public`, rồi chạy phần còn lại.
-3. Chạy `rollback/C2_after_dump_restore.sql` để cấp lại quyền. Thiếu bước này app sẽ báo "permission denied".
+2. Giải mã file backup (xem mục File backup), chạy cả file `-editor.sql`. File `-editor.sql` tạo từ trước ngày 24/12/2026 thì phải tự xóa 3 dòng bắt đầu bằng `DROP SCHEMA IF EXISTS public`, `CREATE SCHEMA public`, `COMMENT ON SCHEMA public`.
+3. Chạy lại `sql/04_auth_expand.sql`.
+4. Chạy `node scripts/migrate-accounts.mjs`. Người đã có mật khẩu trong backup giữ nguyên mật khẩu; ai chưa có thì được cấp mật khẩu tạm.
+5. Chạy lại `sql/05_auth_enforce.sql`. Project trống thì phải làm cả bước 3 và 4 của phần trên.
 
-## Dọn dẹp
+## Việc thường gặp
 
-Khi bản mới đã chạy ổn ít nhất 2 tuần, có thể xóa bản sao lưu trong database. Sau lệnh này không dùng được `A` và `B` nữa:
-
-```sql
-drop schema backup_multi_team cascade;
-```
-
-Muốn chạy lại `01` sau khi đã quay lại, đổi tên hai schema sao lưu cũ trước:
-
-```sql
-alter schema backup_multi_team rename to backup_multi_team_1;
-alter schema backup_before_rollback rename to backup_before_rollback_1;
-```
+| Cần làm | Cách làm |
+|---|---|
+| Cầu thủ quên mật khẩu | Admin đội: trang Cầu thủ > biểu tượng chìa khóa |
+| Admin quên mật khẩu | SuperAdmin: trang Quản lý đội > Tài khoản admin |
+| Nghi tài khoản Admin bị chiếm | Khóa trước (có hiệu lực ngay), đặt lại mật khẩu, rồi mở khóa |
+| SuperAdmin quên mật khẩu | `node scripts/migrate-accounts.mjs --reset <tên đăng nhập>` |
+| Sửa Edge Function | Chạy lại lệnh deploy ở bước 4 |
+| Lộ secret key | Supabase > Project Settings > API Keys: tạo key mới, xóa key cũ. App và Edge Function không phải sửa gì |
