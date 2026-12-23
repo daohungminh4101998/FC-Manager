@@ -23,3 +23,8 @@ dist-ssr
 *.sln
 *.sw?
 .env
+
+# Repo công khai: chỉ commit bản backup đã mã hóa (.sql.cms) và chứng chỉ công khai.
+backups/*.sql
+*.pem
+!backups/backup-public-cert.pem
