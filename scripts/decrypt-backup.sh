@@ -44,13 +44,18 @@ if ! openssl cms -decrypt -binary -inform DER -in "$input" -inkey "$key" -out "$
 fi
 grep -q "PostgreSQL database dump complete" "$sql" || fail "file giải mã ra không đầy đủ: $sql"
 
-# SQL Editor không hiểu lệnh riêng của psql (bắt đầu bằng \), và không có quyền trên
-# các event trigger pgrst_* thuộc sở hữu của supabase_admin.
+# SQL Editor không hiểu lệnh riêng của psql (bắt đầu bằng \), không có quyền trên các
+# event trigger pgrst_* thuộc sở hữu của supabase_admin, và không xóa/tạo lại được schema
+# public. DROP POLICY báo lỗi khi bảng chưa có; policy đã được C1 gỡ trước đó.
 sed -e '/^\\restrict /d' \
     -e '/^\\unrestrict /d' \
     -e '/^\\connect /d' \
     -e '/^\\\.$/d' \
     -e '/EVENT TRIGGER pgrst_/d' \
+    -e '/^DROP SCHEMA IF EXISTS public;/d' \
+    -e '/^CREATE SCHEMA public;/d' \
+    -e '/^COMMENT ON SCHEMA public /d' \
+    -e '/^DROP POLICY IF EXISTS /d' \
     "$sql" > "$editor"
 
 echo "Đã giải mã:"

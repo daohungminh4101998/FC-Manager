@@ -8,6 +8,7 @@ import { AppLayout } from "./components/layout/AppLayout";
 import { ToastContainer } from "./components/ui/ToastContainer";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { ChangePasswordPage } from "./pages/ChangePasswordPage";
 import { IntroPage } from "./pages/IntroPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { PlayersPage } from "./pages/PlayersPage";
@@ -31,6 +32,7 @@ function App() {
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
               <Route path="/intro" element={<IntroPage />} />
+              <Route path="/change-password" element={<ProtectedRoute requireAuth><ChangePasswordPage /></ProtectedRoute>} />
               <Route element={<ProtectedRoute requireAuth><AppLayout /></ProtectedRoute>}>
                 <Route
                   path="/teams"

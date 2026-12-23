@@ -98,6 +98,13 @@ export const AttendancePage: React.FC = () => {
     if (!selectedMatchId) return;
     setIsSaving(true);
     try {
+      if (isPlayer) {
+        const status = records.get(user?.playerId ?? "") || "absent";
+        setSavedAt(await attendanceService.checkIn(selectedMatchId, status));
+        addToast("Lưu điểm danh thành công!", "success");
+        return;
+      }
+
       const recordList: AttendanceRecord[] = rosterPlayers.map((p) => ({
         playerId: p.id,
         status: records.get(p.id) || "absent",

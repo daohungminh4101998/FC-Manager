@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, User, LogOut, Menu } from 'lucide-react';
+import { Bell, User, KeyRound, LogOut, Menu } from 'lucide-react';
 import dayjs from 'dayjs';
 import 'dayjs/locale/vi';
 import { useAuth } from '../../contexts/AuthContext';
@@ -108,6 +108,15 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
         <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-green-600 flex items-center justify-center text-white text-sm font-bold shadow-lg shadow-emerald-500/20 shrink-0">
           {user ? user.username.charAt(0).toUpperCase() : '?'}
         </div>
+        {user && (
+          <Link
+            to="/change-password"
+            title="Đổi mật khẩu"
+            className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-white/60 hover:text-emerald-400 hover:bg-emerald-500/10 transition-all shrink-0"
+          >
+            <KeyRound className="w-4 h-4" />
+          </Link>
+        )}
         {user ? (
           <button
             onClick={handleLogout}

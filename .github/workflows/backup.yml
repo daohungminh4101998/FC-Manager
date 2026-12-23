@@ -70,6 +70,10 @@ jobs:
       #      => tránh lỗi khi paste vào SQL Editor
       #         (SQL Editor không hiểu meta-command
       #         \. của psql)
+      #    - Mật khẩu (đã băm) nằm ở schema auth của
+      #      Supabase, nên phải xuất riêng dữ liệu hai
+      #      bảng auth và đặt lên đầu file: bảng login
+      #      có khóa ngoại sang auth.users.
       # ==========================================
       - name: Dump database
         env:
@@ -84,10 +88,25 @@ jobs:
             --if-exists \
             --inserts \
             --schema=public \
-            -f "$DUMP_FILE"
+            --schema=private \
+            -f "$RUNNER_TEMP/public.sql"
+
+          pg_dump "$SUPABASE_DB_URL" \
+            --no-owner \
+            --no-privileges \
+            --data-only \
+            --inserts \
+            --on-conflict-do-nothing \
+            --table=auth.users \
+            --table=auth.identities \
+            -f "$RUNNER_TEMP/auth.sql"
 
           # Dòng này chỉ có khi pg_dump chạy tới cuối
-          grep -q "PostgreSQL database dump complete" "$DUMP_FILE"
+          grep -q "PostgreSQL database dump complete" "$RUNNER_TEMP/public.sql"
+          grep -q "PostgreSQL database dump complete" "$RUNNER_TEMP/auth.sql"
+
+          cat "$RUNNER_TEMP/auth.sql" "$RUNNER_TEMP/public.sql" > "$DUMP_FILE"
+          rm "$RUNNER_TEMP/auth.sql" "$RUNNER_TEMP/public.sql"
 
           ls -lh "$DUMP_FILE"
 

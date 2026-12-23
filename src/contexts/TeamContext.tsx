@@ -20,6 +20,8 @@ const TeamContext = createContext<TeamContextValue | null>(null);
 
 export const TeamProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isSuperAdmin } = useAuth();
+  // The database shows nothing to an account that is still on a temporary password.
+  const canLoadTeams = isSuperAdmin && !user?.mustChangePassword;
   const { addToast } = useToast();
   // null = not loaded yet
   const [teams, setTeams] = useState<TeamSummary[] | null>(null);
@@ -36,12 +38,12 @@ export const TeamProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [addToast]);
 
   useEffect(() => {
-    if (isSuperAdmin) {
+    if (canLoadTeams) {
       reloadTeams();
     } else {
       setTeams(null);
     }
-  }, [isSuperAdmin, reloadTeams]);
+  }, [canLoadTeams, reloadTeams]);
 
   const selectTeam = useCallback((id: string) => {
     localStorage.setItem(STORAGE_KEY, id);
