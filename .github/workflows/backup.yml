@@ -62,6 +62,9 @@ jobs:
 
       # ==========================================
       # 5. Dump database
+      #    - Repo này CÔNG KHAI: bản dump chưa mã hóa
+      #      chỉ được nằm trong $RUNNER_TEMP, không bao
+      #      giờ nằm trong thư mục của repo.
       #    - Dùng --inserts để xuất dữ liệu dạng
       #      câu lệnh INSERT thay vì COPY ... \.
       #      => tránh lỗi khi paste vào SQL Editor
@@ -72,14 +75,7 @@ jobs:
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
-          mkdir -p backups
-
-          TIMESTAMP=$(date +'%Y-%m-%d_%H-%M')
-
-          BACKUP_FILE="backups/backup-${TIMESTAMP}.sql"
-
-          echo "Starting database backup..."
-          echo "Output: ${BACKUP_FILE}"
+          DUMP_FILE="$RUNNER_TEMP/backup.sql"
 
           pg_dump "$SUPABASE_DB_URL" \
             --no-owner \
@@ -88,85 +84,46 @@ jobs:
             --if-exists \
             --inserts \
             --schema=public \
-            -f "$BACKUP_FILE"
+            -f "$DUMP_FILE"
 
-          echo "Backup completed."
+          # Dòng này chỉ có khi pg_dump chạy tới cuối
+          grep -q "PostgreSQL database dump complete" "$DUMP_FILE"
 
-          echo "Backup file information:"
+          ls -lh "$DUMP_FILE"
+
+      # ==========================================
+      # 6. Mã hóa bằng khóa công khai trong repo
+      #    - Chỉ người giữ khóa riêng mới mở được,
+      #      kể cả workflow này cũng không mở lại được.
+      #    - Cách giải mã: scripts/decrypt-backup.sh
+      # ==========================================
+      - name: Encrypt backup
+        run: |
+          BACKUP_FILE="backups/backup-$(date +'%Y-%m-%d_%H-%M').sql.cms"
+
+          openssl cms -encrypt -binary -aes-256-cbc \
+            -in "$RUNNER_TEMP/backup.sql" \
+            -outform DER -out "$BACKUP_FILE" \
+            backups/backup-public-cert.pem
+
+          rm "$RUNNER_TEMP/backup.sql"
+
+          # Đúng định dạng CMS đã mã hóa thì mới được commit
+          openssl cms -cmsout -print -inform DER -in "$BACKUP_FILE" \
+            | grep -q "pkcs7-envelopedData"
+
           ls -lh "$BACKUP_FILE"
 
       # ==========================================
-      # 6. Tạo bản SQL dùng cho Supabase SQL Editor
-      #    - Xóa các psql meta-command còn sót lại
-      #      (\restrict, \unrestrict, \connect...)
-      #      Vì đã dùng --inserts nên không còn
-      #      khối COPY ... \. nữa, nhưng vẫn giữ
-      #      bước dọn dẹp này để an toàn.
-      # ==========================================
-      - name: Create SQL Editor compatible backup
-        run: |
-          for file in backups/backup-*.sql; do
-
-            # Bỏ qua file editor nếu workflow được chạy lại
-            if [[ "$file" == *"-editor.sql" ]]; then
-              continue
-            fi
-
-            EDITOR_FILE="${file%.sql}-editor.sql"
-
-            echo "Creating:"
-            echo "$EDITOR_FILE"
-
-            cp "$file" "$EDITOR_FILE"
-
-            # Xóa các psql meta-command (bắt đầu bằng \)
-            sed -i '/^\\restrict /d' "$EDITOR_FILE"
-            sed -i '/^\\unrestrict /d' "$EDITOR_FILE"
-            sed -i '/^\\connect /d' "$EDITOR_FILE"
-            sed -i '/^\\\.$/d' "$EDITOR_FILE"
-
-            # Xóa các câu lệnh liên quan đến event trigger
-            # nội bộ của Supabase (pgrst_drop_watch,
-            # pgrst_ddl_watch...) vì các trigger này
-            # thuộc sở hữu của supabase_admin, user
-            # thường không có quyền DROP/CREATE/ALTER
-            # => gây lỗi "must be owner of event trigger"
-            sed -i '/EVENT TRIGGER pgrst_/d' "$EDITOR_FILE"
-            sed -i '/ON EVENT TRIGGER pgrst_/d' "$EDITOR_FILE"
-
-            echo "SQL Editor backup created."
-
-            echo "Editor backup information:"
-            ls -lh "$EDITOR_FILE"
-          done
-
-      # ==========================================
-      # 7. Kiểm tra backup không rỗng
-      # ==========================================
-      - name: Validate backup files
-        run: |
-          echo "Checking backup files..."
-
-          for file in backups/*.sql; do
-            if [ ! -s "$file" ]; then
-              echo "ERROR: Backup file is empty:"
-              echo "$file"
-              exit 1
-            fi
-
-            echo "OK:"
-            ls -lh "$file"
-          done
-
-      # ==========================================
-      # 8. Commit backup vào GitHub
+      # 7. Commit backup vào GitHub
+      #    - Chỉ thêm file .cms, không thêm cả thư mục
       # ==========================================
       - name: Commit and push backup
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          git add backups/
+          git add backups/*.sql.cms
 
           git commit \
             -m "Auto backup $(date +'%Y-%m-%d %H:%M')" \

@@ -4,6 +4,45 @@ Các file SQL được chạy tay: mở Supabase > SQL Editor, dán **cả file*
 
 Supabase có thể hiện cảnh báo trước khi chạy. Cảnh báo lệnh xóa ("destructive") thì cứ xác nhận. Cảnh báo bảng mới chưa bật RLS thì chọn **chạy mà không bật RLS**: app không dùng RLS, bật lên là app không đọc được bảng `teams` và không thấy đội nào. Lỡ bật thì chạy `alter table public.teams disable row level security;`.
 
+## File backup
+
+Repo công khai nên workflow "Supabase Auto Backup" chỉ commit bản đã mã hóa: `backups/backup-<ngày>.sql.cms`. Mã hóa bằng chứng chỉ công khai `backups/backup-public-cert.pem`; chỉ người giữ khóa riêng mới mở được. **Mất khóa riêng là mất toàn bộ backup**, nên khóa và passphrase phải được lưu ở ít nhất hai nơi, không bao giờ commit.
+
+Giải mã (khóa riêng mặc định ở `~/fc-backup-private.pem`):
+
+```bash
+git pull origin main
+scripts/decrypt-backup.sh backups/backup-<ngày>.sql.cms
+```
+
+Script in ra đường dẫn hai file `.sql` và `-editor.sql`, nằm ngoài repo. Hai file này chưa mã hóa, dùng xong thì xóa.
+
+**Tạo khóa mới** (lần đầu, hoặc khi khóa bị lộ; các bản backup cũ vẫn cần khóa cũ):
+
+```bash
+openssl req -x509 -newkey rsa:4096 -days 36500 -subj "/CN=fc-manager-backup" \
+  -keyout ~/fc-backup-private.pem -out backups/backup-public-cert.pem
+```
+
+## Nếu backup mã hóa gặp lỗi
+
+| Lỗi xảy ra khi | Cách làm |
+|---|---|
+| Workflow backup báo lỗi | Không có gì bị lộ hay mất, chỉ thiếu bản backup hôm đó. Sửa rồi chạy lại. **Không revert `backup.yml`**: bản cũ sẽ lại đưa mật khẩu lên repo công khai |
+| Quên mật khẩu admin vừa đổi | Chạy lệnh (1), không lưu mật khẩu vào file |
+| Cần lại một file backup `.sql` cũ đã xóa khỏi `backups/` | Chạy lệnh (2) |
+
+```sql
+-- (1)
+update public.login set password_hash = '<mật khẩu mới>', updated_at = now() where username = '<tên đăng nhập>';
+```
+
+```bash
+# (2) Lấy từ lịch sử git, lưu ra ngoài repo
+F=backups/backup-<ngày>.sql
+git show "$(git log -1 --diff-filter=D --format=%h -- "$F")^:$F" > ~/"$(basename "$F")"
+```
+
 ## Triển khai nhiều đội bóng
 
 Làm đúng thứ tự. Đẩy code lên `main` là Vercel tự deploy, nên **file `01` phải chạy trước khi merge**.
@@ -53,7 +92,7 @@ Sau `A`, thứ duy nhất còn sót là giá trị `SuperAdmin` trong enum `user
 **Nạp lại file backup (cách cuối cùng)**
 
 1. Chạy `rollback/C1_before_dump_restore.sql`.
-2. Mở file `backups/backup-<ngày>-editor.sql` tạo ở bước sao lưu, **xóa 3 dòng** bắt đầu bằng `DROP SCHEMA IF EXISTS public`, `CREATE SCHEMA public`, `COMMENT ON SCHEMA public`, rồi chạy phần còn lại.
+2. Giải mã file backup (xem mục File backup), mở file `-editor.sql`, **xóa 3 dòng** bắt đầu bằng `DROP SCHEMA IF EXISTS public`, `CREATE SCHEMA public`, `COMMENT ON SCHEMA public`, rồi chạy phần còn lại.
 3. Chạy `rollback/C2_after_dump_restore.sql` để cấp lại quyền. Thiếu bước này app sẽ báo "permission denied".
 
 ## Dọn dẹp
