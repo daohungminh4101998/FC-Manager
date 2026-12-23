@@ -8,16 +8,46 @@ Supabase có thể hiện cảnh báo trước khi chạy. Cảnh báo lệnh x�
 
 Repo công khai nên workflow "Supabase Auto Backup" chỉ commit bản đã mã hóa: `backups/backup-<ngày>.sql.cms`. Mã hóa bằng chứng chỉ công khai `backups/backup-public-cert.pem`; chỉ người giữ khóa riêng mới mở được. **Mất khóa riêng là mất toàn bộ backup**, nên khóa và passphrase phải được lưu ở ít nhất hai nơi, không bao giờ commit.
 
-Giải mã (khóa riêng mặc định ở `~/fc-backup-private.pem`):
+Chỉ người giữ khóa riêng mới cần giải mã. Thành viên khác vẫn pull code và làm việc bình thường, không cần khóa.
+
+### Giải mã trên macOS, Linux
+
+Khóa riêng mặc định ở `~/fc-backup-private.pem`. Để ở chỗ khác thì khai báo một lần rồi mở Terminal mới:
+
+```bash
+echo 'export FC_BACKUP_KEY="$HOME/<đường dẫn>/fc-backup-private.pem"' >> ~/.zshrc
+```
+
+Giải mã bản mới nhất, nhập passphrase khi được hỏi:
 
 ```bash
 git pull origin main
-scripts/decrypt-backup.sh backups/backup-<ngày>.sql.cms
+bash scripts/decrypt-backup.sh "$(ls backups/*.sql.cms | tail -1)" ~/fc-backup-test
 ```
 
-Script in ra đường dẫn hai file `.sql` và `-editor.sql`, nằm ngoài repo. Hai file này chưa mã hóa, dùng xong thì xóa.
+Script tạo hai file, bản `.sql` và bản `-editor.sql` để dán vào SQL Editor. Hai file này **chưa mã hóa**, dùng xong thì xóa:
 
-**Tạo khóa mới** (lần đầu, hoặc khi khóa bị lộ; các bản backup cũ vẫn cần khóa cũ):
+```bash
+rm -r ~/fc-backup-test
+```
+
+### Giải mã trên Windows
+
+1. Cài [Git for Windows](https://gitforwindows.org), đã kèm sẵn Git Bash và openssl.
+2. Mở **Git Bash** (không dùng CMD hay PowerShell) trong thư mục repo, chỉ đường dẫn tới khóa riêng:
+   ```bash
+   export FC_BACKUP_KEY="/c/Users/<tên>/fc-backup-private.pem"
+   ```
+3. Chạy các lệnh giải mã và xóa y như phần macOS, Linux ở trên.
+
+| Lỗi trên Windows | Cách làm |
+|---|---|
+| `set: pipefail: invalid option name` hoặc `$'\r': command not found` | Script được tải về trước khi repo có `.gitattributes`. Tải lại: `rm scripts/decrypt-backup.sh && git checkout -- scripts/decrypt-backup.sh` |
+| Đứng im, không hỏi passphrase | Thêm `winpty` vào đầu lệnh: `winpty bash scripts/decrypt-backup.sh ...` |
+
+### Tạo khóa mới
+
+Chỉ làm khi khóa bị lộ, trên macOS hoặc Linux. Các bản backup cũ vẫn cần khóa cũ để mở.
 
 ```bash
 openssl req -x509 -newkey rsa:4096 -days 36500 -subj "/CN=fc-manager-backup" \

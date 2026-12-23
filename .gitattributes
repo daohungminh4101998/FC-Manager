@@ -1,0 +1,3 @@
+# Git trên Windows mặc định đổi xuống dòng sang CRLF khi tải về, làm hỏng script bash.
+*.sh text eol=lf
+*.cms binary
