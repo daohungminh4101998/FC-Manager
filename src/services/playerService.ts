@@ -16,10 +16,11 @@ function mapPlayerRow(row: any): Player {
 
 export const playerService = {
 
-  async getAll(): Promise<Player[]> {
+  async getAll(teamId: string): Promise<Player[]> {
     const { data, error } = await supabaseClient
       .from("players")
       .select("*")
+      .eq("team_id", teamId)
       .order("created_at", { ascending: false });
 
     if (error) throw error;
@@ -27,10 +28,11 @@ export const playerService = {
     return (data ?? []).map(mapPlayerRow);
   },
 
-  async getActive(): Promise<Player[]> {
+  async getActive(teamId: string): Promise<Player[]> {
     const { data, error } = await supabaseClient
       .from("players")
       .select("*")
+      .eq("team_id", teamId)
       .eq("is_active", true)
       .order("created_at", { ascending: false });
 
@@ -51,10 +53,10 @@ export const playerService = {
     return data ? mapPlayerRow(data) : undefined;
   },
 
-  async create(data: PlayerFormData): Promise<Player> {
+  async create(teamId: string, data: PlayerFormData): Promise<Player> {
     const { data: player, error } = await supabaseClient
       .from("players")
-      .insert({ ...data, is_active: true })
+      .insert({ ...data, is_active: true, team_id: teamId })
       .select()
       .single();
 

@@ -4,6 +4,8 @@ import { Bell, User, LogOut, Menu } from 'lucide-react';
 import dayjs from 'dayjs';
 import 'dayjs/locale/vi';
 import { useAuth } from '../../contexts/AuthContext';
+import { useTeam } from '../../contexts/TeamContext';
+import { Badge } from '../ui/Badge';
 
 dayjs.locale('vi');
 
@@ -13,10 +15,12 @@ const pageTitles: Record<string, { title: string; desc: string }> = {
   '/matches': { title: 'Quản lý trận đấu', desc: 'Lịch thi đấu và kết quả' },
   '/attendance': { title: 'Điểm danh', desc: 'Quản lý điểm danh theo trận' },
   '/statistics': { title: 'Thống kê', desc: 'Thống kê hiệu suất cầu thủ' },
+  '/teams': { title: 'Quản lý đội', desc: 'Các đội bóng và tài khoản quản trị' },
   '/performance': { title: 'Cập nhật sau trận', desc: 'Nhập bàn thắng và kiến tạo' },
 };
 
 const roleLabels: Record<string, string> = {
+  SuperAdmin: 'Quản trị hệ thống',
   Admin: 'Quản trị viên',
   User: 'Người xem',
   Player: 'Cầu thủ',
@@ -29,7 +33,8 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, isSuperAdmin, logout } = useAuth();
+  const { team, teams, selectTeam } = useTeam();
   const matchedKey = Object.keys(pageTitles).find((key) => {
     if (key === '/') return location.pathname === '/';
     return location.pathname.startsWith(key);
@@ -39,6 +44,12 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
   const handleLogout = () => {
     logout();
     navigate('/login');
+  };
+
+  const handleTeamChange = (teamId: string) => {
+    selectTeam(teamId);
+    // The current URL may point at a match or contribution of the previous team.
+    navigate('/');
   };
 
   return (
@@ -56,6 +67,28 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
         </div>
       </div>
       <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        {isSuperAdmin && teams.length > 0 && (
+          <select
+            aria-label="Chọn đội"
+            value={team?.id ?? ''}
+            onChange={(e) => handleTeamChange(e.target.value)}
+            className="w-28 sm:w-44 px-2.5 py-2 rounded-xl text-sm text-white bg-gray-800 border border-white/10 truncate focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+          >
+            <option value="" disabled>
+              Chọn đội
+            </option>
+            {teams.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.isActive ? t.name : `${t.name} (đã xóa mềm)`}
+              </option>
+            ))}
+          </select>
+        )}
+        {!isSuperAdmin && team && (
+          <span className="hidden sm:block">
+            <Badge variant="emerald">{team.name}</Badge>
+          </span>
+        )}
         <div className="text-right hidden sm:block">
           <p className="text-xs text-white/60 capitalize">
             {dayjs().format('dddd, DD/MM/YYYY')}

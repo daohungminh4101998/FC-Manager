@@ -17,10 +17,11 @@ export function mapMatchRow(row: any): Match {
 }
 
 export const matchService = {
-  getAll: async (): Promise<Match[]> => {
+  getAll: async (teamId: string): Promise<Match[]> => {
     const { data, error } = await supabaseClient
       .from('matches')
       .select('*')
+      .eq('team_id', teamId)
       .order('match_date', { ascending: false });
 
     if (error) throw error;
@@ -43,10 +44,11 @@ export const matchService = {
     return mapMatchRow(data);
   },
 
-  create: async (formData: MatchFormData): Promise<Match> => {
+  create: async (teamId: string, formData: MatchFormData): Promise<Match> => {
     const { data, error } = await supabaseClient
       .from('matches')
       .insert({
+        team_id: teamId,
         opponent: formData.opponent,
         match_date: formData.date,
         venue: formData.venue,

@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
-import { ToastContainer } from '../ui/ToastContainer';
 
 export const AppLayout: React.FC = () => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -16,7 +15,6 @@ export const AppLayout: React.FC = () => {
           <Outlet />
         </main>
       </div>
-      <ToastContainer />
     </div>
   );
 };

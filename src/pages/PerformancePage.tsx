@@ -12,6 +12,7 @@ import { Badge } from "../components/ui/Badge";
 import { VenueLink } from "../components/ui/VenueLink";
 import { Input, Select } from "../components/ui/FormControls";
 import { useToast } from "../contexts/ToastContext";
+import { useTeamId } from "../contexts/TeamContext";
 import dayjs from "dayjs";
 
 type PositionVariant = "amber" | "blue" | "emerald" | "red";
@@ -31,6 +32,7 @@ interface GoalkeeperRow {
 
 export const PerformancePage: React.FC = () => {
   const { addToast } = useToast();
+  const teamId = useTeamId();
   const [searchParams, setSearchParams] = useSearchParams();
   const [matches, setMatches] = useState<Match[]>([]);
   const [players, setPlayers] = useState<Player[]>([]);
@@ -49,19 +51,18 @@ export const PerformancePage: React.FC = () => {
 
   const load = useCallback(async () => {
     const [ms, ps] = await Promise.all([
-      matchService.getAll(),
-      playerService.getAll(),
+      matchService.getAll(teamId),
+      playerService.getAll(teamId),
     ]);
     // Only past matches
     const pastMatches = ms.filter((m) => !dayjs(m.date).isAfter(dayjs()));
     setMatches(pastMatches);
     setPlayers(ps);
 
-    const matchIdFromUrl = searchParams.get("match");
-    const defaultId =
-      matchIdFromUrl || (pastMatches.length > 0 ? pastMatches[0].id : "");
-    setSelectedMatchId(defaultId);
-  }, [searchParams]);
+    // Fall back when ?match= isn't one of this team's past matches.
+    const matchFromUrl = pastMatches.find((m) => m.id === searchParams.get("match"));
+    setSelectedMatchId((matchFromUrl ?? pastMatches[0])?.id ?? "");
+  }, [searchParams, teamId]);
 
   useEffect(() => {
     load();

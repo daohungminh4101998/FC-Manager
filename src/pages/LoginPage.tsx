@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { LogIn, Zap } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/FormControls';
@@ -16,6 +16,7 @@ export const LoginPage: React.FC = () => {
   const { login } = useAuth();
   const { addToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const {
@@ -27,8 +28,9 @@ export const LoginPage: React.FC = () => {
   const onSubmit = async (data: LoginFormData) => {
     setIsSubmitting(true);
     try {
-      await login(data.username, data.password);
-      navigate('/');
+      const user = await login(data.username, data.password);
+      const from = (location.state as { from?: string } | null)?.from;
+      navigate(user.role === 'SuperAdmin' ? '/teams' : from ?? '/');
     } catch (err) {
       addToast(err instanceof Error ? err.message : 'Đăng nhập thất bại!', 'error');
     } finally {

@@ -3,33 +3,38 @@ import { supabaseClient } from '../apis/common';
 
 export const contributionService = {
   // Contribution CRUD
-  getAll: async (): Promise<Contribution[]> => {
+  getAll: async (teamId: string): Promise<Contribution[]> => {
     const { data, error } = await supabaseClient
       .from('contributions')
       .select('*')
+      .eq('team_id', teamId)
       .order('created_at', { ascending: false });
 
     if (error) throw error;
     return data ?? [];
   },
 
-  getById: async (id: string): Promise<Contribution | null> => {
+  // Scoped by team because the id comes straight from the URL: another team's
+  // contribution must read as "not found".
+  getById: async (id: string, teamId: string): Promise<Contribution | null> => {
     const { data, error } = await supabaseClient
       .from('contributions')
       .select('*')
       .eq('id', id)
-      .single();
+      .eq('team_id', teamId)
+      .maybeSingle();
 
     if (error) throw error;
     return data;
   },
 
-  create: async (data: ContributionFormData): Promise<Contribution> => {
+  create: async (teamId: string, data: ContributionFormData): Promise<Contribution> => {
     const now = new Date().toISOString();
     const { data: newContribution, error } = await supabaseClient
       .from('contributions')
       .insert([
         {
+          team_id: teamId,
           name: data.name,
           default_amount: data.default_amount,
           due_date: data.due_date,
@@ -42,6 +47,7 @@ export const contributionService = {
     if (error) throw error;
     const contribution = newContribution[0];
     await contributionService.initializePlayers(
+      teamId,
       contribution.id,
       contribution.default_amount
     );
@@ -146,11 +152,12 @@ export const contributionService = {
   },
 
   // Initialize players for a contribution (called when contribution created)
-  initializePlayers: async (contributionId: string, default_amount: number): Promise<void> => {
-    // Get all active players
+  initializePlayers: async (teamId: string, contributionId: string, default_amount: number): Promise<void> => {
+    // Get all active players of this team
     const { data: players, error: playersError } = await supabaseClient
       .from('players')
       .select('id')
+      .eq('team_id', teamId)
       .eq('is_active', true);
 
     if (playersError) throw playersError;

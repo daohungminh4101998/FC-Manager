@@ -1,13 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
-import { UserPlus, Zap } from 'lucide-react';
+import { ArrowRight, UserPlus, Zap } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Input, Select } from '../components/ui/FormControls';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { authService } from '../services/authService';
-import type { Player } from '../types';
+import { teamService } from '../services/teamService';
+import type { Player, Team } from '../types';
 
 interface RegisterFormData {
   username: string;
@@ -22,25 +23,44 @@ export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [availablePlayers, setAvailablePlayers] = useState<Player[]>([]);
-  const [loadingPlayers, setLoadingPlayers] = useState(false);
+  const [inviteCode, setInviteCode] = useState('');
+  const [isCheckingCode, setIsCheckingCode] = useState(false);
+  // Set once the invite code is accepted; until then no player names are shown.
+  const [team, setTeam] = useState<Team | null>(null);
 
   const {
     register,
     handleSubmit,
     watch,
+    resetField,
     formState: { errors },
   } = useForm<RegisterFormData>();
 
   const password = watch('password');
 
-  useEffect(() => {
-    setLoadingPlayers(true);
-    authService
-      .getAvailablePlayersForRegistration()
-      .then(setAvailablePlayers)
-      .catch(() => addToast('Không thể tải danh sách cầu thủ!', 'error'))
-      .finally(() => setLoadingPlayers(false));
-  }, [addToast]);
+  const handleCheckCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsCheckingCode(true);
+    try {
+      const found = await teamService.getByInviteCode(inviteCode);
+      if (!found) {
+        addToast('Mã mời không hợp lệ', 'error');
+        return;
+      }
+      setAvailablePlayers(await authService.getAvailablePlayersForRegistration(found.id));
+      setTeam(found);
+    } catch {
+      addToast('Không thể kiểm tra mã mời. Vui lòng thử lại!', 'error');
+    } finally {
+      setIsCheckingCode(false);
+    }
+  };
+
+  const handleChangeCode = () => {
+    setTeam(null);
+    setAvailablePlayers([]);
+    resetField('playerId');
+  };
 
   const onSubmit = async (data: RegisterFormData) => {
     setIsSubmitting(true);
@@ -50,6 +70,7 @@ export const RegisterPage: React.FC = () => {
         username: data.username,
         password: data.password,
         playerId: data.playerId,
+        inviteCode,
       });
       addToast('Đăng ký thành công!', 'success');
       navigate('/');
@@ -73,58 +94,91 @@ export const RegisterPage: React.FC = () => {
           </div>
         </div>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <Select
-            label="Chọn cầu thủ"
-            {...register('playerId', { required: 'Vui lòng chọn cầu thủ' })}
-            error={errors.playerId?.message}
-            required
-            disabled={loadingPlayers}
-            options={[
-              { value: '', label: loadingPlayers ? 'Đang tải...' : '-- Chọn cầu thủ --' },
-              ...availablePlayers.map((p) => ({ value: p.id, label: `#${p.jerseyNumber} ${p.name}` })),
-            ]}
-          />
+        {!team ? (
+          <form onSubmit={handleCheckCode} className="space-y-4">
+            <Input
+              label="Mã mời của đội"
+              value={inviteCode}
+              onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+              helperText="Hỏi quản trị viên của đội để lấy mã"
+              autoComplete="off"
+              required
+            />
+            <Button
+              type="submit"
+              className="w-full"
+              leftIcon={<ArrowRight className="w-4 h-4" />}
+              isLoading={isCheckingCode}
+            >
+              Tiếp tục
+            </Button>
+          </form>
+        ) : (
+          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+              <p className="text-sm text-white truncate">
+                Đội: <span className="font-semibold text-emerald-400">{team.name}</span>
+              </p>
+              <button
+                type="button"
+                onClick={handleChangeCode}
+                className="text-xs text-white/50 hover:text-white shrink-0"
+              >
+                Đổi mã
+              </button>
+            </div>
 
-          <Input
-            label="Tên đăng nhập"
-            {...register('username', {
-              required: 'Vui lòng nhập tên đăng nhập',
-              minLength: { value: 3, message: 'Tối thiểu 3 ký tự' },
-            })}
-            error={errors.username?.message}
-            required
-          />
-          <Input
-            label="Mật khẩu"
-            type="password"
-            {...register('password', {
-              required: 'Vui lòng nhập mật khẩu',
-              minLength: { value: 6, message: 'Tối thiểu 6 ký tự' },
-            })}
-            error={errors.password?.message}
-            required
-          />
-          <Input
-            label="Xác nhận mật khẩu"
-            type="password"
-            {...register('confirmPassword', {
-              required: 'Vui lòng nhập lại mật khẩu',
-              validate: (value) => value === password || 'Mật khẩu xác nhận không khớp',
-            })}
-            error={errors.confirmPassword?.message}
-            required
-          />
+            <Select
+              label="Chọn cầu thủ"
+              {...register('playerId', { required: 'Vui lòng chọn cầu thủ' })}
+              error={errors.playerId?.message}
+              required
+              options={[
+                { value: '', label: availablePlayers.length ? '-- Chọn cầu thủ --' : 'Không còn cầu thủ nào chưa có tài khoản' },
+                ...availablePlayers.map((p) => ({ value: p.id, label: `#${p.jerseyNumber} ${p.name}` })),
+              ]}
+            />
 
-          <Button
-            type="submit"
-            className="w-full"
-            leftIcon={<UserPlus className="w-4 h-4" />}
-            isLoading={isSubmitting}
-          >
-            Đăng ký
-          </Button>
-        </form>
+            <Input
+              label="Tên đăng nhập"
+              {...register('username', {
+                required: 'Vui lòng nhập tên đăng nhập',
+                minLength: { value: 3, message: 'Tối thiểu 3 ký tự' },
+              })}
+              error={errors.username?.message}
+              required
+            />
+            <Input
+              label="Mật khẩu"
+              type="password"
+              {...register('password', {
+                required: 'Vui lòng nhập mật khẩu',
+                minLength: { value: 6, message: 'Tối thiểu 6 ký tự' },
+              })}
+              error={errors.password?.message}
+              required
+            />
+            <Input
+              label="Xác nhận mật khẩu"
+              type="password"
+              {...register('confirmPassword', {
+                required: 'Vui lòng nhập lại mật khẩu',
+                validate: (value) => value === password || 'Mật khẩu xác nhận không khớp',
+              })}
+              error={errors.confirmPassword?.message}
+              required
+            />
+
+            <Button
+              type="submit"
+              className="w-full"
+              leftIcon={<UserPlus className="w-4 h-4" />}
+              isLoading={isSubmitting}
+            >
+              Đăng ký
+            </Button>
+          </form>
+        )}
 
         <p className="text-center text-sm text-white/40 mt-6">
           Đã có tài khoản?{' '}

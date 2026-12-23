@@ -12,12 +12,16 @@ import {
   Zap,
   CircleDollarSign,
   Globe,
+  Shield,
   X
 } from 'lucide-react';
 import clsx from 'clsx';
 import { useAuth } from '../../contexts/AuthContext';
+import { useTeam } from '../../contexts/TeamContext';
+import { introTeamId } from '../../data/clubHistory';
 
-const navItems = [
+// Everything except /teams shows one team's data, so it is hidden until a team is open.
+const teamNavItems = [
   { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/players', icon: Users, label: 'Cầu thủ' },
   { to: '/matches', icon: Calendar, label: 'Trận đấu' },
@@ -37,9 +41,15 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onMobileClose }) => {
   const [collapsed, setCollapsed] = useState(false);
   const location = useLocation();
-  const { user } = useAuth();
-  const isAdmin = user?.role === 'Admin';
-  const visibleNavItems = navItems.filter((item) => !item.adminOnly || isAdmin);
+  const { isAdmin, isSuperAdmin } = useAuth();
+  const { team } = useTeam();
+  const visibleNavItems = [
+    ...(isSuperAdmin ? [{ to: '/teams', icon: Shield, label: 'Quản lý đội' }] : []),
+    ...teamNavItems.filter(
+      (item) =>
+        team && (!item.adminOnly || isAdmin) && (item.to !== '/intro' || team.id === introTeamId)
+    ),
+  ];
 
   return (
     <>
@@ -74,8 +84,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onMobileClose }) =
             <p className="text-sm font-bold text-white whitespace-nowrap">
               ⚽ FC Manager
             </p>
-            <p className="text-xs text-white/40 whitespace-nowrap">
-              Điểm danh đội bóng
+            <p className="text-xs text-white/40 truncate" title={team?.name}>
+              {team?.name ?? 'Điểm danh đội bóng'}
             </p>
           </div>
           {/* Close button, mobile only */}

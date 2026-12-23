@@ -87,6 +87,10 @@ export interface GalleryPhoto {
   image?: string;
 }
 
+// The page below is written for one specific team; the sidebar only links to it
+// while that team is open. Same fixed id as in supabase/migrations/01_multi_team_expand.sql.
+export const introTeamId = '00000000-0000-4000-8000-000000000001';
+
 export const clubProfile: ClubProfile = {
   name: 'FC Anh Em',
   foundedYear: 2018,
