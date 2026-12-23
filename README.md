@@ -121,9 +121,10 @@ app_diem_danh/
 3. Configure environment variables:
    Create a `.env` file in the root directory with your Supabase credentials:
    ```
-   VITE_SUPABASE_URL=your_supabase_url
-   VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
+   VITE_BASE_URL=your_supabase_project_url
+   VITE_PRIVATE_KEY=your_supabase_publishable_key
    ```
+   Despite its name, `VITE_PRIVATE_KEY` must be the **publishable** (public) key. Never put a secret key here: it is shipped to the browser.
    (Vite prefixes environment variables with `VITE_` to expose them to the client.)
 
 ### Development
@@ -133,6 +134,49 @@ Start the development server:
 npm run dev
 ```
 The app will be available at `http://localhost:5173`.
+
+> ⚠️ `npm run dev` nối vào database khai báo trong `.env`. Nếu đó là database thật của đội thì mọi thao tác đều sửa dữ liệu thật. Muốn thử tính năng, hãy dùng môi trường test bên dưới.
+
+### Môi trường test trên máy (local)
+
+Repo có sẵn skill `localhosttest` cho [Claude Code](https://claude.com/claude-code): dựng một database riêng trên máy bạn, nạp dữ liệu mẫu và mở app nối vào đó. Không cần `.env`, không chạm tới dữ liệu thật.
+
+**Cần có:** Docker (Docker Desktop hoặc OrbStack), Node.js 22.18 trở lên, và đã chạy `npm ci`.
+
+Mở Claude Code trong thư mục repo rồi gõ:
+
+| Lệnh | Kết quả |
+|---|---|
+| `/localhosttest` | Dựng môi trường, app ở `http://localhost:5180` |
+| `/localhosttest tắt` | Tắt app và database, giữ dữ liệu cho lần sau |
+| `/localhosttest làm mới` | Xóa dữ liệu local, nạp lại từ đầu |
+| `/localhosttest kiểm tra quyền` | Kiểm tra phân quyền của database, dùng sau khi sửa file trong `supabase/sql/` hoặc `supabase/functions/` |
+
+- Lần đầu phải tải image Docker (chiếm khoảng 6 GB ổ đĩa) nên mất vài phút; các lần sau dưới 1 phút.
+- Claude sẽ báo vài tên đăng nhập để thử. Mật khẩu ban đầu là `123456`, lần đầu đăng nhập phải đổi.
+- Skill tự tạo vài file trong `scripts/` và đổi lệnh `dev` trong `package.json`, tới khi tắt thì dọn đi. **Đừng commit các thay đổi này.**
+
+<details>
+<summary>Không dùng Claude Code</summary>
+
+Dán cả đoạn. App chỉ được bật khi hai bước kiểm tra trước nó đều đạt:
+
+```bash
+node .claude/skills/localhosttest/scripts/files.mjs create &&
+node .claude/skills/localhosttest/scripts/check.mjs before &&
+npm run dev --localhosttest
+```
+
+Trước khi thử, nhìn dòng `DATABASE TRÊN MÁY` trong Terminal. **Đừng chạy riêng lệnh cuối: thiếu bước `create` thì npm lờ cờ `--localhosttest` đi mà không báo lỗi, và app nối vào database trong `.env`.**
+
+Tắt: bấm Ctrl+C, rồi chạy:
+
+```bash
+npx supabase stop
+node .claude/skills/localhosttest/scripts/files.mjs remove
+```
+
+</details>
 
 ### Building for Production
 
@@ -162,11 +206,11 @@ npm run lint
 - **Performance**: Analyze individual and team performance metrics.
 - **Contributions**: Track financial contributions from players or sponsors.
 - **Statistics**: Generate reports and visualizations for team performance.
-- **Authentication**: Simple login system (demo credentials: admin / 123456).
+- **Authentication**: Username and password login with role-based access. New players register with their team's invite code.
 
 ## 🔄 Workflow (Luồng hoạt động)
 
-1. **Đăng nhập** – Người dùng mở ứng dụng và được đưa tới trang login (demo: admin / 123456). Sau khi xác thực, ứng dụng lưu token/session (localStorage hoặc context) để giữ trạng thái đăng nhập.
+1. **Đăng nhập** – Người dùng mở ứng dụng và được đưa tới trang login. Cầu thủ mới đăng ký bằng mã mời của đội. Sau khi xác thực, ứng dụng lưu token/session (localStorage hoặc context) để giữ trạng thái đăng nhập.
 2. **Dashboard** – Trang chủ hiển thị tổng quan: số lượng cầu thủ, trận đấu gần nhất, tỷ lệ điểm danh, tổng đóng góp, v.v. Dữ liệu được lấy từ Supabase qua các service (playerService, matchService, attendanceService, contributionService) và đưa vào state React.
 3. **Chọn module qua Sidebar** – Người dùng click vào một trong các mục:Players, Matches, Attendance, Performance, Contributions, Statistics.
 4. **Thực hiện CRUD** – Trong mỗi module:
