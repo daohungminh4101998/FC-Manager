@@ -2,7 +2,8 @@
 
 Các file SQL được chạy tay: mở Supabase > SQL Editor, dán **cả file**, bấm Run. Mỗi file nằm trong một transaction, có lỗi thì database giữ nguyên. Supabase cảnh báo lệnh xóa ("destructive") thì cứ xác nhận.
 
-- `migrations/`: chạy theo thứ tự số. `01`, `02` (nhiều đội bóng) đã chạy xong, chỉ còn trong lịch sử git. Không có file `03`.
+- `sql/`: chạy theo thứ tự số. `01`, `02` (nhiều đội bóng) đã chạy xong, chỉ còn trong lịch sử git. Không có file `03`.
+- **Không đặt file SQL trong `supabase/migrations/`.** Supabase đang nối với repo này trên GitHub và tự chạy mọi file trong thư mục đó lên production khi có merge vào `main`.
 - `functions/accounts/`: Edge Function đăng ký, đổi và đặt lại mật khẩu, tạo và xóa Admin, xóa vĩnh viễn đội.
 - `rollback/`: các script quay lại.
 - `config.jsonc`: chỉ để chạy trên máy và deploy function. **Không chạy `supabase config push`**: lệnh đó ghi đè cài đặt của production.
@@ -75,7 +76,7 @@ git show "$(git log -1 --diff-filter=D --format=%h -- "$F")^:$F" > ~/"$(basename
 Chọn một buổi tối không có trận. Tới hết bước 6, app cũ vẫn chạy bình thường. Đẩy code lên `main` là Vercel tự deploy, nên **không merge trước bước 6**.
 
 1. **Sao lưu.** GitHub > Actions > "Supabase Auto Backup" > Run workflow, rồi giải mã thử file mới.
-2. **Chạy `migrations/04_auth_expand.sql`.**
+2. **Chạy `sql/04_auth_expand.sql`.**
 3. **Cài đặt Supabase > Authentication > Sign In / Providers:**
    - Tắt "Allow new users to sign up". Tài khoản chỉ được tạo qua mã mời hoặc bởi SuperAdmin.
    - Provider Email: **để bật**, "Minimum password length" là 6, không yêu cầu thêm loại ký tự.
@@ -90,7 +91,7 @@ Chọn một buổi tối không có trận. Tới hết bước 6, app cũ vẫ
    node scripts/migrate-accounts.mjs
    ```
 6. **Merge vào `main`**, đợi Vercel deploy xong. Đăng nhập bằng SuperAdmin và một Admin với mật khẩu tạm, đổi mật khẩu, xem đủ dữ liệu.
-7. **Chạy `migrations/05_auth_enforce.sql`.** Báo "Còn ... tài khoản chưa chuyển" nghĩa là có người vừa đăng ký bằng app cũ: chạy lại bước 5 rồi chạy lại file này.
+7. **Chạy `sql/05_auth_enforce.sql`.** Báo "Còn ... tài khoản chưa chuyển" nghĩa là có người vừa đăng ký bằng app cũ: chạy lại bước 5 rồi chạy lại file này.
 8. **Kiểm tra**, rồi gửi mật khẩu tạm riêng cho từng người:
    - Lệnh này phải trả về lỗi `permission denied`, không được trả về dữ liệu. `<key>` là `VITE_PRIVATE_KEY`:
      ```bash
@@ -99,7 +100,7 @@ Chọn một buổi tối không có trận. Tới hết bước 6, app cũ vẫ
    - Supabase > Advisors > Security: không còn cảnh báo bảng chưa bật RLS.
    - Chạy lại workflow backup và giải mã thử: file mới phải có các dòng `INSERT INTO auth.users`. Thiếu phần này thì nạp lại backup xong sẽ không ai đăng nhập được.
    - Hôm sau: `backups/` có thêm file `.sql.cms`, và `select jobname, schedule, active from cron.job;` cho kết quả như trước.
-9. **Sau khoảng 1 tuần ổn định: chạy `migrations/06_auth_cleanup.sql`** để xóa hẳn mật khẩu cũ. Từ đây không quay về app cũ được nữa.
+9. **Sau khoảng 1 tuần ổn định: chạy `sql/06_auth_cleanup.sql`** để xóa hẳn mật khẩu cũ. Từ đây không quay về app cũ được nữa.
 
 Ai đang mở sẵn app cũ sẽ gặp lỗi sau bước 7 cho tới khi tải lại trang.
 
@@ -125,9 +126,9 @@ App ngừng hoạt động trong lúc làm. Dùng được cho cả project Supa
 
 1. Chạy `rollback/C1_before_dump_restore.sql`.
 2. Giải mã file backup (xem mục File backup), chạy cả file `-editor.sql`. File `-editor.sql` tạo từ trước ngày 24/12/2026 thì phải tự xóa 3 dòng bắt đầu bằng `DROP SCHEMA IF EXISTS public`, `CREATE SCHEMA public`, `COMMENT ON SCHEMA public`.
-3. Chạy lại `migrations/04_auth_expand.sql`.
+3. Chạy lại `sql/04_auth_expand.sql`.
 4. Chạy `node scripts/migrate-accounts.mjs`. Người đã có mật khẩu trong backup giữ nguyên mật khẩu; ai chưa có thì được cấp mật khẩu tạm.
-5. Chạy lại `migrations/05_auth_enforce.sql`. Project trống thì phải làm cả bước 3 và 4 của phần trên.
+5. Chạy lại `sql/05_auth_enforce.sql`. Project trống thì phải làm cả bước 3 và 4 của phần trên.
 
 ## Việc thường gặp
 

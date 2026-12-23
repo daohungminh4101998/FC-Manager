@@ -7,7 +7,8 @@
 
   "db": {
     "major_version": 17,
-    // File trong supabase/migrations được chạy tay theo README, không tự chạy khi start.
+    // File SQL nằm trong supabase/sql và được chạy tay theo README. Giữ false: Supabase nối
+    // với repo trên GitHub, bật lên thì merge vào main có thể tự chạy SQL trên production.
     "migrations": { "enabled": false },
     "seed": { "enabled": false }
   },
