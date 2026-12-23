@@ -8,6 +8,7 @@ import { contributionService } from '../services/contributionService';
 import type { Player, Match, MatchResult } from '../types';
 import dayjs from 'dayjs';
 import { useToast } from '../contexts/ToastContext';
+import { useTeamId } from '../contexts/TeamContext';
 import { Badge } from '../components/ui/Badge';
 import { VenueLink } from '../components/ui/VenueLink';
 
@@ -53,15 +54,16 @@ export const DashboardPage: React.FC = () => {
   const [contributionSummary, setContributionSummary] = useState<ContributionSummary | null>(null);
   const [, setContributionLoading] = useState(false);
   const { addToast } = useToast();
+  const teamId = useTeamId();
 
   useEffect(() => {
     const load = async () => {
       try {
         setLoading(true);
         const [ps, ms, perfs] = await Promise.all([
-          playerService.getActive(),
-          matchService.getAll(),
-          performanceService.getAllPerformances(),
+          playerService.getActive(teamId),
+          matchService.getAll(teamId),
+          performanceService.getAllPerformances(teamId),
         ]);
 
         const totalGoals = perfs.reduce((sum, p) => sum + p.goals, 0);
@@ -89,7 +91,7 @@ export const DashboardPage: React.FC = () => {
     const loadContributionSummary = async () => {
       setContributionLoading(true);
       try {
-        const contributions = await contributionService.getAll();
+        const contributions = await contributionService.getAll(teamId);
         if (contributions.length > 0) {
           const latest = contributions[0]; // already sorted descending by created_at in service
           const summary = await contributionService.getSummary(latest.id);
@@ -107,7 +109,7 @@ export const DashboardPage: React.FC = () => {
     };
 
     loadContributionSummary();
-  }, []);
+  }, [teamId]);
 
   const statCards: StatsCard[] = [
     {

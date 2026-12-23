@@ -5,6 +5,7 @@ import { Modal } from '../components/ui/Modal';
 import { Input } from '../components/ui/FormControls';
 import { Textarea } from '../components/ui/FormControls';
 import { useToast } from '../contexts/ToastContext';
+import { useTeamId } from '../contexts/TeamContext';
 import { useNavigate } from 'react-router-dom';
 // import { Contribution } from '../types';
 interface Contribution {
@@ -21,6 +22,7 @@ export const ContributionsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const { addToast } = useToast();
+  const teamId = useTeamId();
   const navigate = useNavigate();
 
   const [formData, setFormData] = useState<Partial<Contribution>>({
@@ -33,7 +35,7 @@ export const ContributionsPage: React.FC = () => {
   const loadContributions = async () => {
     try {
       setLoading(true);
-      const data = await contributionService.getAll();
+      const data = await contributionService.getAll(teamId);
       setContributions(data);
     } catch (err) {
       console.error('Failed to load contributions:', err);
@@ -49,7 +51,7 @@ export const ContributionsPage: React.FC = () => {
 
   const handleCreate = async () => {
     try {
-      await contributionService.create({
+      await contributionService.create(teamId, {
         name: formData.name as string,
         default_amount: Number(formData.default_amount),
         due_date: formData.due_date as string,

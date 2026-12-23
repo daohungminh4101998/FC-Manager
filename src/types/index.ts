@@ -153,16 +153,51 @@ export interface ContributionTransaction {
 // 'User' is legacy: the DB enum still has it (pre-existing rows may use it),
 // but it can no longer be self-registered and no new logic should target it —
 // such accounts fall through as read-only, same as an unauthenticated visitor.
-export type Role = 'Admin' | 'User' | 'Player';
+//
+// 'SuperAdmin' is the single account that manages every team and its admins; it
+// belongs to no team. Everyone else belongs to exactly one.
+export type Role = 'SuperAdmin' | 'Admin' | 'User' | 'Player';
 
 export interface AuthUser {
   id: string;
   username: string;
   role: Role;
   playerId: string | null;
+  /** null only for SuperAdmin */
+  teamId: string | null;
+  teamName: string | null;
 }
 
-export type RegisterPayload = { role: 'Player'; username: string; password: string; playerId: string };
+export type RegisterPayload = {
+  role: 'Player';
+  username: string;
+  password: string;
+  playerId: string;
+  inviteCode: string;
+};
+
+export interface AdminAccount {
+  id: string;
+  username: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
+// =====================
+// Team Types
+// =====================
+export interface Team {
+  id: string;
+  name: string;
+  inviteCode: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface TeamSummary extends Team {
+  playerCount: number;
+  adminCount: number;
+}
 
 export type LineupPosition = "GK" | "DF" | "MF" | "FW";
 

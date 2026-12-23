@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import type { Role } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -12,7 +12,8 @@ interface ProtectedRouteProps {
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles, requireAuth }) => {
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, isReady } = useAuth();
+  const location = useLocation();
   const { addToast } = useToast();
   const mustAuthenticate = requireAuth || !!allowedRoles;
   const isRoleAllowed = !allowedRoles || (!!user && allowedRoles.includes(user.role));
@@ -25,7 +26,12 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
   }, [isAuthenticated, allowedRoles, isRoleAllowed]);
 
   if (mustAuthenticate && !isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    // Remember the page so links shared in the team chat survive the login step.
+    return <Navigate to="/login" state={{ from: location.pathname + location.search }} replace />;
+  }
+
+  if (!isReady) {
+    return null;
   }
 
   if (!isRoleAllowed) {

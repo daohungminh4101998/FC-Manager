@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import dayjs from 'dayjs';
 import { playerService } from '../services/playerService';
+import { useTeamId } from '../contexts/TeamContext';
 import { attendanceService } from '../services/attendanceService';
 import { performanceService } from '../services/performanceService';
 import { matchService } from '../services/matchService';
@@ -94,6 +95,7 @@ interface DefenderRanking {
 }
 
 export const StatisticsPage: React.FC = () => {
+  const teamId = useTeamId();
   const [players, setPlayers] = useState<Player[]>([]);
   const [allAttendances, setAllAttendances] = useState<Attendance[]>([]);
   const [allMatches, setAllMatches] = useState<Match[]>([]);
@@ -113,12 +115,12 @@ export const StatisticsPage: React.FC = () => {
   const load = useCallback(async () => {
     setLoading(true);
     const [ps, attendances, matches, performances, gkStats, defenders] = await Promise.all([
-      playerService.getAll(),
-      attendanceService.getAll(),
-      matchService.getAll(),
-      performanceService.getAllPerformances(),
-      performanceService.getAllGoalkeeperStats(),
-      performanceService.getAllDefenders(),
+      playerService.getAll(teamId),
+      attendanceService.getAll(teamId),
+      matchService.getAll(teamId),
+      performanceService.getAllPerformances(teamId),
+      performanceService.getAllGoalkeeperStats(teamId),
+      performanceService.getAllDefenders(teamId),
     ]);
 
     setPlayers(ps);
@@ -128,7 +130,7 @@ export const StatisticsPage: React.FC = () => {
     setAllGoalkeeperStats(gkStats);
     setAllDefenders(defenders);
     setLoading(false);
-  }, []);
+  }, [teamId]);
 
   useEffect(() => { load(); }, [load]);
 

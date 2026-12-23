@@ -8,12 +8,14 @@ import { Select } from "../components/ui/FormControls";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import dayjs from "dayjs";
 import { useToast } from "../contexts/ToastContext";
+import { useTeamId } from "../contexts/TeamContext";
 import type { Contribution, ContributionPlayer } from "../types";
 
 export const ContributionDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { addToast } = useToast();
+  const teamId = useTeamId();
 
   const [contribution, setContribution] = useState<Contribution | null>(null);
   const [players, setPlayers] = useState<ContributionPlayer[]>([]);
@@ -61,7 +63,7 @@ export const ContributionDetailPage: React.FC = () => {
     setLoading(true);
     try {
       const [contribRes, playersRes] = await Promise.all([
-        contributionService.getById(id ?? ""),
+        contributionService.getById(id ?? "", teamId),
         contributionService.getPlayers(id ?? ""),
       ]);
       setContribution(contribRes ?? null);

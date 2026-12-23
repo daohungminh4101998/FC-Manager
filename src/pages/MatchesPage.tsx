@@ -23,6 +23,7 @@ import { Badge } from "../components/ui/Badge";
 import { VenueLink } from "../components/ui/VenueLink";
 import { useToast } from "../contexts/ToastContext";
 import { useAuth } from "../contexts/AuthContext";
+import { useTeamId } from "../contexts/TeamContext";
 import { getYouTubeEmbedUrl } from "../utils/youtube";
 import dayjs from "dayjs";
 import { Link } from "react-router-dom";
@@ -52,8 +53,8 @@ const URL_PATTERN = { value: /^https?:\/\/.+/i, message: "URL không hợp lệ"
 
 export const MatchesPage: React.FC = () => {
   const { addToast } = useToast();
-  const { user } = useAuth();
-  const isAdmin = user?.role === "Admin";
+  const { isAdmin } = useAuth();
+  const teamId = useTeamId();
   const [matches, setMatches] = useState<Match[]>([]);
   const [search, setSearch] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -80,9 +81,9 @@ export const MatchesPage: React.FC = () => {
   const watchedResult = watch("result");
 
   const load = useCallback(async () => {
-    const data = await matchService.getAll();
+    const data = await matchService.getAll(teamId);
     setMatches(data);
-  }, []);
+  }, [teamId]);
 
   useEffect(() => {
     load();
@@ -132,7 +133,7 @@ export const MatchesPage: React.FC = () => {
         await matchService.update(editingMatch.id, payload);
         addToast("Cập nhật trận đấu thành công!", "success");
       } else {
-        await matchService.create(payload);
+        await matchService.create(teamId, payload);
         addToast("Thêm trận đấu thành công!", "success");
       }
       setIsModalOpen(false);

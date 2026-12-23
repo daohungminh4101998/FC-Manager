@@ -15,6 +15,7 @@ import { Badge } from "../components/ui/Badge";
 import { VenueLink } from "../components/ui/VenueLink";
 import { useToast } from "../contexts/ToastContext";
 import { useAuth } from "../contexts/AuthContext";
+import { useTeamId } from "../contexts/TeamContext";
 import dayjs from "dayjs";
 import clsx from "clsx";
 import LineUpPage from "./LineUpPage";
@@ -29,8 +30,8 @@ const positionBadge: Record<string, PositionVariant> = {
 
 export const AttendancePage: React.FC = () => {
   const { addToast } = useToast();
-  const { user } = useAuth();
-  const isAdmin = user?.role === "Admin";
+  const { user, isAdmin } = useAuth();
+  const teamId = useTeamId();
   const isPlayer = user?.role === "Player";
   const canEdit = isAdmin || isPlayer;
   const [searchParams, setSearchParams] = useSearchParams();
@@ -45,16 +46,16 @@ export const AttendancePage: React.FC = () => {
 
   const load = useCallback(async () => {
     const [ms, ps] = await Promise.all([
-      matchService.getAll(),
-      playerService.getAll(),
+      matchService.getAll(teamId),
+      playerService.getAll(teamId),
     ]);
     setMatches(ms);
     setPlayers(ps);
 
-    const matchIdFromUrl = searchParams.get("match");
-    const defaultMatchId = matchIdFromUrl || (ms.length > 0 ? ms[0].id : "");
-    setSelectedMatchId(defaultMatchId);
-  }, [searchParams]);
+    // Fall back when ?match= isn't one of this team's matches.
+    const matchFromUrl = ms.find((m) => m.id === searchParams.get("match"));
+    setSelectedMatchId((matchFromUrl ?? ms[0])?.id ?? "");
+  }, [searchParams, teamId]);
 
   useEffect(() => {
     load();

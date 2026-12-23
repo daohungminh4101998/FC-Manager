@@ -130,8 +130,12 @@ export const performanceService = {
     if (insertError) throw insertError;
   },
 
-  getAllPerformances: async (year?: number): Promise<(MatchPerformance & { match: Match })[]> => {
-    const { data, error } = await supabaseClient.from('match_performances').select('*, matches(*)');
+  // These tables have no team_id of their own — the team comes from the match.
+  getAllPerformances: async (teamId: string, year?: number): Promise<(MatchPerformance & { match: Match })[]> => {
+    const { data, error } = await supabaseClient
+      .from('match_performances')
+      .select('*, matches!inner(*)')
+      .eq('matches.team_id', teamId);
 
     if (error) throw error;
 
@@ -141,8 +145,11 @@ export const performanceService = {
       .filter((row) => year === undefined || dayjs(row.match.date).year() === year);
   },
 
-  getAllGoalkeeperStats: async (year?: number): Promise<(GoalkeeperStat & { match: Match })[]> => {
-    const { data, error } = await supabaseClient.from('goalkeeper_stats').select('*, matches(*)');
+  getAllGoalkeeperStats: async (teamId: string, year?: number): Promise<(GoalkeeperStat & { match: Match })[]> => {
+    const { data, error } = await supabaseClient
+      .from('goalkeeper_stats')
+      .select('*, matches!inner(*)')
+      .eq('matches.team_id', teamId);
 
     if (error) throw error;
 
@@ -152,8 +159,11 @@ export const performanceService = {
       .filter((row) => year === undefined || dayjs(row.match.date).year() === year);
   },
 
-  getAllDefenders: async (year?: number): Promise<(MatchDefender & { match: Match })[]> => {
-    const { data, error } = await supabaseClient.from('match_defenders').select('*, matches(*)');
+  getAllDefenders: async (teamId: string, year?: number): Promise<(MatchDefender & { match: Match })[]> => {
+    const { data, error } = await supabaseClient
+      .from('match_defenders')
+      .select('*, matches!inner(*)')
+      .eq('matches.team_id', teamId);
 
     if (error) throw error;
 

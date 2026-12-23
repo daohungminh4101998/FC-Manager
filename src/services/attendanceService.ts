@@ -59,10 +59,12 @@ export const attendanceService = {
     };
   },
 
-  getAll: async (): Promise<Attendance[]> => {
+  // attendance_records has no team_id of its own — the team comes from the match.
+  getAll: async (teamId: string): Promise<Attendance[]> => {
     const { data, error } = await supabaseClient
       .from('attendance_records')
-      .select('*')
+      .select('*, matches!inner(team_id)')
+      .eq('matches.team_id', teamId)
       .order('created_at');
 
     if (error) throw error;

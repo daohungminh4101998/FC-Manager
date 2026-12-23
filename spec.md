@@ -1,18 +1,30 @@
 # Đặc tả nghiệp vụ — FC Manager
 
-Ứng dụng quản lý một đội bóng phong trào: quản lý cầu thủ, lịch thi đấu, điểm danh, kết quả cá nhân sau trận (bàn thắng/kiến tạo, thống kê thủ môn, hậu vệ tham gia), thống kê, thu quỹ, và tài khoản người dùng theo vai trò. Giao diện tiếng Việt, single-page app, toàn bộ dữ liệu lưu trên Supabase.
+Ứng dụng quản lý nhiều đội bóng phong trào, mỗi đội có dữ liệu riêng: quản lý cầu thủ, lịch thi đấu, điểm danh, kết quả cá nhân sau trận (bàn thắng/kiến tạo, thống kê thủ môn, hậu vệ tham gia), thống kê, thu quỹ, và tài khoản người dùng theo vai trò. Giao diện tiếng Việt, single-page app, toàn bộ dữ liệu lưu trên Supabase.
 
-## 0. Vai trò người dùng / Phân quyền
+## 0. Đội bóng, vai trò và tài khoản
 
-Có 3 vai trò (`role` trên bảng `login`), mỗi tài khoản gắn với đúng 1 vai trò:
+Mỗi cầu thủ, trận đấu, đợt thu quỹ và tài khoản thuộc đúng **một đội**. Người dùng chỉ thấy dữ liệu của đội mình. Một người đá cho hai đội sẽ có hai hồ sơ và hai tài khoản riêng.
 
-- **Admin**: toàn quyền — xem và thực hiện mọi hành động thêm/sửa/xóa trên tất cả các module. Chỉ có **duy nhất 1 tài khoản Admin** trong hệ thống (ràng buộc ở DB), là tài khoản có sẵn (`admin`/`123456`) — không thể tự đăng ký tài khoản Admin qua UI hay qua service.
-- **User** ("Người xem"): chỉ xem — mọi trang (Dashboard, Cầu thủ, Trận đấu, Điểm danh, Thống kê, Đóng quỹ) đều read-only, các nút Thêm/Sửa/Xóa/Ghi nhận thanh toán/Điểm danh đều bị ẩn. Không thấy và không vào được trang "Sau trận" (`/performance`).
-- **Player** ("Cầu thủ"): giống `User` ở mọi trang khác, nhưng có thêm quyền tại trang Điểm danh: **chỉ nhìn thấy dòng của chính mình** (không thấy các cầu thủ khác), có thể tự bật "Có mặt"/"Vắng mặt" cho bản thân và lưu. Không thấy nút hành động hàng loạt ("Tất cả có mặt"/"Tất cả vắng" — chỉ Admin). Cũng không vào được trang "Sau trận".
+Phải đăng nhập mới xem được dữ liệu; chỉ `/intro`, `/login`, `/register` là công khai.
 
-**Đăng ký tài khoản** (`/register`): chọn 1 trong 2 loại — "Người xem" (chỉ cần tên đăng nhập + mật khẩu) hoặc "Cầu thủ" (cần chọn thêm 1 cầu thủ có sẵn trong danh sách để gắn tài khoản vào). Mỗi cầu thủ chỉ được gắn với tối đa 1 tài khoản Player — danh sách chọn cầu thủ khi đăng ký chỉ hiển thị các cầu thủ đang hoạt động (`is_active`) và **chưa có ai đăng ký** cho họ; tên đăng nhập không được trùng. Đăng ký thành công sẽ tự động đăng nhập luôn.
+**Vai trò** (`role` trên bảng `login`):
 
-**Đăng nhập** (`/login`): so khớp tên đăng nhập/mật khẩu trực tiếp (không mã hóa mật khẩu — lưu và so sánh nguyên văn). Phiên đăng nhập được lưu trên trình duyệt (không hết hạn tự động, phải bấm Đăng xuất).
+- **SuperAdmin** ("Quản trị hệ thống"): chỉ có **duy nhất 1 tài khoản** (ràng buộc ở DB), không thuộc đội nào. Quản lý các đội và tài khoản Admin tại `/teams`; chọn một đội để thao tác như Admin của đội đó.
+- **Admin** ("Quản trị viên"): toàn quyền trong đội của mình. Mỗi Admin gắn với đúng 1 đội, một đội có thể có nhiều Admin. Chỉ SuperAdmin tạo được tài khoản Admin.
+- **Player** ("Cầu thủ"): chỉ xem dữ liệu của đội mình. Tại trang Điểm danh **chỉ thấy dòng của chính mình** và tự bật "Có mặt"/"Vắng mặt" rồi lưu; không có nút hành động hàng loạt. Không vào được trang "Sau trận". Trang Đóng quỹ hiện không giới hạn theo vai trò (xem mục 7).
+- **User** ("Người xem"): vai trò cũ, chỉ xem; không tạo mới được nữa.
+
+**Quản lý đội** (`/teams`, chỉ SuperAdmin):
+
+- Tạo đội, đổi tên (tên không trùng, không phân biệt hoa thường), vào đội.
+- **Xóa mềm**: Admin và cầu thủ của đội không đăng nhập được, mã mời hết tác dụng; dữ liệu giữ nguyên và khôi phục được.
+- **Xóa vĩnh viễn**: xóa đội cùng toàn bộ cầu thủ, trận đấu, thống kê, đóng quỹ và tài khoản; không khôi phục được từ giao diện.
+- Tài khoản Admin của từng đội: tạo, đặt lại mật khẩu, khóa/mở khóa, xóa.
+
+**Đăng ký tài khoản** (`/register`): cầu thủ nhập **mã mời của đội** (Admin xem, sao chép và đổi mã ở trang Cầu thủ), sau đó chọn tên mình trong danh sách cầu thủ đang hoạt động và **chưa có tài khoản** của đội đó. Mỗi cầu thủ có tối đa 1 tài khoản; tên đăng nhập không trùng trên toàn hệ thống. Đăng ký xong tự động đăng nhập.
+
+**Đăng nhập** (`/login`): so khớp tên đăng nhập/mật khẩu trực tiếp (không mã hóa mật khẩu — lưu và so sánh nguyên văn). Phiên được lưu trên trình duyệt và không tự hết hạn, nhưng được kiểm tra lại mỗi khi mở app hoặc quay lại tab: tài khoản bị khóa/xóa hoặc đội bị xóa mềm thì bị đăng xuất.
 
 ## 1. Quản lý cầu thủ (`/players`)
 
@@ -24,6 +36,7 @@ Có 3 vai trò (`role` trên bảng `login`), mỗi tài khoản gắn với đ�
 
 - CRUD trận đấu: đối thủ, ngày thi đấu, địa điểm, ghi chú (tùy chọn). Chỉ Admin thao tác được.
 - Trận được coi là **"đã đấu" (quá khứ)** nếu ngày thi đấu không sau ngày hiện tại; **"sắp tới"** nếu sau ngày hiện tại. Quy tắc so sánh ngày này (`dayjs(m.date).isAfter(dayjs())`) được dùng lặp lại ở Dashboard, Thống kê và Sau trận để lọc trận.
+- Database có lịch chạy tự động tạo một trận "Không rõ" cho ngày hiện tại nếu ngày đó chưa có trận — chỉ áp dụng cho đội FC Anh Em.
 - Link nhanh "Cập nhật sau trận" trên mỗi trận đã đấu chỉ hiển thị với Admin (khớp với việc trang Sau trận chỉ Admin được vào).
 
 ## 3. Điểm danh (`/attendance`)
@@ -66,10 +79,10 @@ Trang tổng quan, tổng hợp dữ liệu từ các module khác, không có n
 
 ## 7. Đóng quỹ (`/contributions`, `/contributions/:id`) — thao tác chỉ Admin
 
-Mô hình 3 cấp: **Đợt thu quỹ (Contribution)** → **Nghĩa vụ đóng của từng cầu thủ (ContributionPlayer)** → **Giao dịch thanh toán (ContributionTransaction)**. Tất cả vai trò đều xem được; chỉ Admin tạo đợt thu mới, chỉnh sửa/xóa đợt thu, và ghi nhận thanh toán.
+Mô hình 3 cấp: **Đợt thu quỹ (Contribution)** → **Nghĩa vụ đóng của từng cầu thủ (ContributionPlayer)** → **Giao dịch thanh toán (ContributionTransaction)**. Mọi thành viên trong đội đều xem được. Theo thiết kế chỉ Admin được thao tác, nhưng giao diện hiện **chưa kiểm tra vai trò**: cầu thủ cũng tạo, sửa, xóa đợt thu và ghi nhận thanh toán được.
 
 - **Tạo đợt thu mới**: nhập tên đợt, số tiền mặc định mỗi người, hạn đóng, mô tả (tùy chọn).
-  - Khi tạo, hệ thống **tự động khởi tạo nghĩa vụ đóng góp cho mọi cầu thủ đang active** (`is_active = true`) với số tiền = số tiền mặc định của đợt, trạng thái ban đầu `unpaid`.
+  - Khi tạo, hệ thống **tự động khởi tạo nghĩa vụ đóng góp cho mọi cầu thủ đang active của đội** (`is_active = true`) với số tiền = số tiền mặc định của đợt, trạng thái ban đầu `unpaid`.
 - **Trang chi tiết đợt thu**: liệt kê từng cầu thủ với số tiền phải đóng / đã đóng / còn thiếu / trạng thái, và cho phép **ghi nhận thanh toán** (số tiền, hình thức: tiền mặt / chuyển khoản / khác, ngày thu, ghi chú).
   - Mỗi lần ghi nhận thanh toán: tạo 1 bản ghi giao dịch, đồng thời cộng dồn vào `amount_paid` của cầu thủ đó và **tự tính lại trạng thái**:
     - `amount_paid >= amount_due` → `paid` (đã đóng)
@@ -84,5 +97,5 @@ Mô hình 3 cấp: **Đợt thu quỹ (Contribution)** → **Nghĩa vụ đóng 
 - Trang danh sách đợt thu quỹ chưa tính trạng thái "đã đóng đủ" / "quá hạn" thực tế — luôn hiển thị "Đang mở".
 - Trang chi tiết đợt thu có các nút "Chỉnh sửa", "Xóa" đợt thu và "Lịch sử" giao dịch của từng cầu thủ nhưng **chưa được cài đặt** (còn để `// TODO`).
 - Điểm danh không giữ lịch sử theo thời gian — mỗi lần lưu sẽ ghi đè hoàn toàn bản ghi trước đó của trận.
-- Không có phân quyền ở tầng cơ sở dữ liệu (Supabase RLS đang tắt) — việc ẩn nút Thêm/Sửa/Xóa theo vai trò chỉ là giới hạn ở giao diện, không phải giới hạn quyền truy cập dữ liệu thực sự.
+- Không có phân quyền ở tầng cơ sở dữ liệu (Supabase RLS đang tắt) — việc ẩn nút theo vai trò và tách dữ liệu theo đội chỉ là giới hạn ở giao diện, không phải giới hạn quyền truy cập dữ liệu thực sự.
 - Mật khẩu tài khoản được lưu và so sánh dạng nguyên văn (không mã hóa) — chấp nhận được ở quy mô nội bộ đội bóng hiện tại nhưng không phù hợp nếu mở rộng ra ngoài.

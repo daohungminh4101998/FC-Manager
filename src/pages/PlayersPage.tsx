@@ -9,8 +9,10 @@ import { Input, Select } from '../components/ui/FormControls';
 import { Badge } from '../components/ui/Badge';
 import { SearchInput } from '../components/ui/SearchInput';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { InviteCodeCard } from '../components/teams/InviteCodeCard';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useTeamId } from '../contexts/TeamContext';
 
 const POSITIONS: { value: Position; label: string }[] = [
   { value: 'GK', label: 'Thủ môn (GK)' },
@@ -28,8 +30,8 @@ const positionBadge: Record<Position, 'amber' | 'blue' | 'emerald' | 'red'> = {
 
 export const PlayersPage: React.FC = () => {
   const { addToast } = useToast();
-  const { user } = useAuth();
-  const isAdmin = user?.role === 'Admin';
+  const { isAdmin } = useAuth();
+  const teamId = useTeamId();
   const [players, setPlayers] = useState<Player[]>([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'active' | 'inactive'>('active');
@@ -49,9 +51,9 @@ export const PlayersPage: React.FC = () => {
   } = useForm<PlayerFormData>();
 
   const load = useCallback(async () => {
-    const data = await playerService.getAll();
+    const data = await playerService.getAll(teamId);
     setPlayers(data);
-  }, []);
+  }, [teamId]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -74,7 +76,7 @@ export const PlayersPage: React.FC = () => {
         await playerService.update(editingPlayer.id, { ...data, jerseyNumber: Number(data.jerseyNumber) });
         addToast('Cập nhật cầu thủ thành công!', 'success');
       } else {
-        await playerService.create({ ...data, jerseyNumber: Number(data.jerseyNumber) });
+        await playerService.create(teamId, { ...data, jerseyNumber: Number(data.jerseyNumber) });
         addToast('Thêm cầu thủ thành công!', 'success');
       }
       setIsModalOpen(false);
@@ -165,6 +167,8 @@ export const PlayersPage: React.FC = () => {
           </Button>
         )}
       </div>
+
+      {isAdmin && <InviteCodeCard teamId={teamId} />}
 
       {/* Status tabs */}
       <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-gray-900/60 border border-white/10">
