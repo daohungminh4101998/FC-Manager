@@ -7,7 +7,7 @@ import { createClient } from '@supabase/supabase-js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const DB_CONTAINER = 'supabase_db_FC-Manager';
-const UNUSED_SERVICES = 'studio,logflare,vector,imgproxy,storage-api,realtime,supavisor,mailpit,postgres-meta';
+const UNUSED_SERVICES = 'studio,logflare,vector,imgproxy,realtime,supavisor,mailpit,postgres-meta';
 // Bản backup cuối cùng chưa mã hóa, còn trong lịch sử git nên không cần khóa giải mã.
 const SAMPLE_DATA = '61d8b28:backups/backup-2026-12-23_07-57.sql';
 const READY_MARK = 'fc-manager-local-ready';
@@ -62,6 +62,7 @@ async function loadSampleData({ url, secretKey }) {
   sqlFile('supabase/sql/08_player_self_edit.sql');
   sqlFile('supabase/sql/09_contributions_admin_only.sql');
   sqlFile('supabase/sql/10_contribution_transaction_edit.sql');
+  sqlFile('supabase/sql/11_images.sql');
 
   // Mật khẩu tạm ngẫu nhiên bất tiện khi thử: dùng chung một mật khẩu, vẫn bắt đổi như thật.
   const db = createClient(url, secretKey, { auth: { persistSession: false, autoRefreshToken: false } });

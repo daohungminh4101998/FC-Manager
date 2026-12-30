@@ -11,9 +11,19 @@ export interface Player {
   phone?: string;
   createdAt: string;
   isActive: boolean;
+  /** File in the public "avatars" bucket. Changed only together with an uploaded file, so not in PlayerFormData. */
+  avatarPath?: string | null;
 }
 
-export type PlayerFormData = Omit<Player, 'id' | 'createdAt' | 'isActive'>;
+export type PlayerFormData = Omit<Player, 'id' | 'createdAt' | 'isActive' | 'avatarPath'>;
+
+// =====================
+// Image Types
+// =====================
+export type ImageBucket = 'avatars' | 'payment-proofs';
+
+/** What a form does to a saved image: replace it with a file, remove it (null) or leave it alone (undefined). */
+export type ImageChange = File | null | undefined;
 
 // =====================
 // Match Types
@@ -151,6 +161,8 @@ export interface ContributionTransaction {
   paidAt: string; // ISO string
   method: PaymentMethod;
   note?: string | null;
+  /** File in the private "payment-proofs" bucket. */
+  proofPath: string | null;
   createdAt: string;
 }
 

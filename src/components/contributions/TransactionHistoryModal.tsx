@@ -1,14 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import dayjs from 'dayjs';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Image as ImageIcon, Pencil, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Modal } from '../ui/Modal';
 import { PaymentFormModal } from './PaymentFormModal';
+import { ProofViewer } from './ProofViewer';
 import { useAuth } from '../../contexts/AuthContext';
+import { useTeamId } from '../../contexts/TeamContext';
 import { useToast } from '../../contexts/ToastContext';
 import { contributionService } from '../../services/contributionService';
+import { imageService } from '../../services/imageService';
 import { formatMoney, methodLabels } from '../../utils/contribution';
-import type { ContributionPlayer, ContributionTransaction, PaymentFormData } from '../../types';
+import { ImageError } from '../../utils/image';
+import type { ContributionPlayer, ContributionTransaction, ImageChange, PaymentFormData } from '../../types';
 
 const formatDate = (date: string) => dayjs(date).format('DD/MM/YYYY');
 
@@ -31,11 +35,13 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
   onChanged,
 }) => {
   const { isAdmin } = useAuth();
+  const teamId = useTeamId();
   const { addToast } = useToast();
   const [transactions, setTransactions] = useState<ContributionTransaction[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [editTarget, setEditTarget] = useState<ContributionTransaction | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ContributionTransaction | null>(null);
+  const [proofTarget, setProofTarget] = useState<ContributionTransaction | null>(null);
 
   const nameOf = (t: ContributionTransaction) =>
     players.find((p) => p.id === t.contributionPlayerId)?.players?.name ?? 'Unknown';
@@ -67,15 +73,17 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
     else addToast('Giao dịch này không còn nữa, có thể vừa bị xóa', 'warning');
   };
 
-  const handleEdit = async (values: PaymentFormData) => {
+  const handleEdit = async (values: PaymentFormData, proof: ImageChange) => {
     if (!editTarget) return;
     try {
-      const found = await contributionService.updateTransaction(editTarget.id, values);
+      const found = await imageService.save('payment-proofs', teamId, proof, editTarget.proofPath, (proofPath) =>
+        contributionService.updateTransaction(editTarget.id, values, proofPath)
+      );
       await finishChange(found, 'Đã cập nhật giao dịch');
       setEditTarget(null);
     } catch (err) {
       console.error('Failed to update transaction:', err);
-      addToast('Không thể cập nhật giao dịch', 'error');
+      addToast(err instanceof ImageError ? err.message : 'Không thể cập nhật giao dịch', 'error');
     }
   };
 
@@ -91,6 +99,19 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
       setDeleteTarget(null);
     }
   };
+
+  const renderProofButton = (t: ContributionTransaction) =>
+    t.proofPath && (
+      <button
+        type="button"
+        onClick={() => setProofTarget(t)}
+        title="Xem ảnh chứng minh"
+        aria-label={`Xem ảnh chứng minh của ${nameOf(t)}`}
+        className="w-9 h-9 rounded-lg text-emerald-400 hover:bg-emerald-500/10 transition-all flex items-center justify-center"
+      >
+        <ImageIcon className="w-4 h-4" />
+      </button>
+    );
 
   const renderActions = (t: ContributionTransaction) => (
     <>
@@ -142,7 +163,10 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
                     <p className="text-xs text-white/50">
                       {formatDate(t.paidAt)} · {methodLabels[t.method]}
                     </p>
-                    {isAdmin && <div className="flex gap-1 -my-1 -mr-2.5 shrink-0">{renderActions(t)}</div>}
+                    <div className="flex gap-1 -my-1 -mr-2.5 shrink-0">
+                      {renderProofButton(t)}
+                      {isAdmin && renderActions(t)}
+                    </div>
                   </div>
                   {t.note && <p className="mt-1 text-sm text-white/70 break-words">{t.note}</p>}
                 </div>
@@ -157,6 +181,7 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
                     <th className="px-4 py-3 text-left text-sm font-medium text-white/50">Hình thức</th>
                     <th className="px-4 py-3 text-left text-sm font-medium text-white/50">Ghi chú</th>
                     <th className="px-4 py-3 text-left text-sm font-medium text-white/50">Cầu thủ</th>
+                    <th className="px-4 py-3 text-left text-sm font-medium text-white/50">Ảnh</th>
                     {isAdmin && (
                       <th className="px-4 py-3 text-right text-sm font-medium text-white/50">Thao tác</th>
                     )}
@@ -170,6 +195,7 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
                       <td className="px-4 py-3 text-white whitespace-nowrap">{methodLabels[t.method]}</td>
                       <td className="px-4 py-3 text-white">{t.note ?? ''}</td>
                       <td className="px-4 py-3 text-white">{nameOf(t)}</td>
+                      <td className="px-2 py-1">{renderProofButton(t)}</td>
                       {isAdmin && (
                         <td className="px-4 py-1">
                           <div className="flex justify-end gap-1">{renderActions(t)}</div>
@@ -194,8 +220,17 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
             paidAt: dayjs(editTarget.paidAt).format('YYYY-MM-DD'),
             note: editTarget.note ?? '',
           }}
+          proofPath={editTarget.proofPath}
           onSubmit={handleEdit}
           onClose={() => setEditTarget(null)}
+        />
+      )}
+
+      {proofTarget?.proofPath && (
+        <ProofViewer
+          path={proofTarget.proofPath}
+          title={`${nameOf(proofTarget)} - ${formatMoney(proofTarget.amount)}, ${formatDate(proofTarget.paidAt)}`}
+          onClose={() => setProofTarget(null)}
         />
       )}
 

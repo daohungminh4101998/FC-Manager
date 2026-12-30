@@ -2,6 +2,7 @@ import { Link, useParams, useNavigate } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Square, SquareCheck } from "lucide-react";
 import { contributionService } from "../services/contributionService";
+import { imageService } from "../services/imageService";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Modal } from "../components/ui/Modal";
@@ -14,8 +15,9 @@ import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
 import { useTeamId } from "../contexts/TeamContext";
 import { formatMoney, validateContribution } from "../utils/contribution";
+import { ImageError } from "../utils/image";
 import type { ContributionFormErrors } from "../utils/contribution";
-import type { Contribution, ContributionPaymentStatus, ContributionPlayer, PaymentFormData } from "../types";
+import type { Contribution, ContributionPaymentStatus, ContributionPlayer, ImageChange, PaymentFormData } from "../types";
 
 const statusBadge: Record<ContributionPaymentStatus, { label: string; variant: "emerald" | "amber" | "gray" | "red" }> = {
   paid: { label: "Đã đóng", variant: "emerald" },
@@ -84,22 +86,25 @@ export const ContributionDetailPage: React.FC = () => {
     }
   };
 
-  const handleSubmitPayment = async (values: PaymentFormData) => {
+  const handleSubmitPayment = async (values: PaymentFormData, proof: ImageChange) => {
     if (!payingPlayer) return;
     try {
-      await contributionService.addTransaction(
-        payingPlayer.id,
-        values.amount,
-        values.method,
-        values.paidAt,
-        values.note,
+      await imageService.save("payment-proofs", teamId, proof, null, (proofPath) =>
+        contributionService.addTransaction(
+          payingPlayer.id,
+          values.amount,
+          values.method,
+          values.paidAt,
+          values.note,
+          proofPath,
+        ),
       );
       await loadData();
       setPayingPlayer(null);
       addToast("Recorded payment successfully", "success");
     } catch (err) {
       console.error("Payment failed", err);
-      addToast("Failed to record payment", "error");
+      addToast(err instanceof ImageError ? err.message : "Failed to record payment", "error");
     }
   };
 

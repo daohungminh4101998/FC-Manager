@@ -90,7 +90,7 @@ Xóa toàn bộ dữ liệu local, gồm cả những gì người dùng đã nh
 
 ## Kiểm tra quyền
 
-Cần môi trường local đang chạy. Dùng sau khi sửa policy, hàm trong database hoặc Edge Function `accounts`:
+Cần môi trường local đang chạy. Dùng sau khi sửa policy, hàm trong database hoặc Edge Function:
 
 ```bash
 node scripts/test-rls.mjs

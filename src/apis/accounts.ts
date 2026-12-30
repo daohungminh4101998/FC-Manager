@@ -1,5 +1,4 @@
-import { FunctionsHttpError } from '@supabase/supabase-js';
-import { supabaseClient } from './common';
+import { invokeFunction } from './functions';
 
 type AccountAction =
   | 'register'
@@ -14,15 +13,6 @@ type AccountAction =
  * allowed to create, delete or change the password of an account. Throws an Error
  * whose message can be shown to the user.
  */
-export async function callAccounts<T = null>(action: AccountAction, payload: Record<string, unknown>): Promise<T> {
-  const { data, error } = await supabaseClient.functions.invoke('accounts', { body: { action, ...payload } });
-
-  if (error) {
-    if (error instanceof FunctionsHttpError) {
-      const body = await error.context.json().catch(() => null);
-      if (typeof body?.error === 'string') throw new Error(body.error);
-    }
-    throw new Error('Không thể kết nối máy chủ. Vui lòng thử lại!');
-  }
-  return data.data as T;
+export function callAccounts<T = null>(action: AccountAction, payload: Record<string, unknown>): Promise<T> {
+  return invokeFunction<T>('accounts', { action, ...payload });
 }

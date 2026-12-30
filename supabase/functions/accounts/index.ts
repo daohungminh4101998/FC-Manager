@@ -1,41 +1,14 @@
 // Mọi thao tác cần quyền quản trị Supabase Auth: đăng ký bằng mã mời, đổi và đặt lại mật
-// khẩu, tạo/xóa Admin, xóa vĩnh viễn đội. Đây là nơi duy nhất dùng secret key.
+// khẩu, tạo/xóa Admin, xóa vĩnh viễn đội. Chỉ hàm này và hàm "images" dùng secret key.
 //
 // Deploy với verify_jwt = false (supabase/config.jsonc) vì người đăng ký chưa có phiên
 // đăng nhập, nên hàm này TỰ xác thực người gọi: mọi action trừ register phải qua
 // requireCaller().
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { admin, IMAGE_BUCKETS, removeUnusedImages, serve, UserError } from '../_shared/server.ts';
 import { usernameToEmail } from '../_shared/usernameEmail.ts';
 
 const MIN_PASSWORD_LENGTH = 6;
 const MIN_USERNAME_LENGTH = 3;
-
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
-
-/** Lỗi có thông báo hiển thị được cho người dùng. */
-class UserError extends Error {
-  status: number;
-  constructor(message: string, status = 400) {
-    super(message);
-    this.status = status;
-  }
-}
-
-function getSecretKey(): string {
-  const keys = Deno.env.get('SUPABASE_SECRET_KEYS');
-  const secret = keys ? JSON.parse(keys).default : undefined;
-  const key = secret ?? Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  if (!key) throw new Error('Missing Supabase secret key');
-  return key;
-}
-
-const admin = createClient(Deno.env.get('SUPABASE_URL')!, getSecretKey(), {
-  auth: { persistSession: false, autoRefreshToken: false },
-});
 
 interface Account {
   id: string;
@@ -251,6 +224,13 @@ const actions: Record<string, (req: Request, body: Body) => Promise<unknown>> = 
     const { error: deleteError } = await admin.rpc('delete_team', { p_team_id: teamId });
     if (deleteError) throw deleteError;
     await deleteAuthUsers(accounts.map((a) => a.id));
+
+    // Dữ liệu của đội đã xóa xong nên không ai mở được ảnh từ app nữa; chỉ ghi log nếu lỗi.
+    for (const bucket of IMAGE_BUCKETS) {
+      await removeUnusedImages(bucket, `${teamId}/`).catch((err) =>
+        console.error('Failed to remove images of team', teamId, bucket, err)
+      );
+    }
   },
 };
 
@@ -263,24 +243,9 @@ async function deleteAuthUsers(ids: string[]): Promise<void> {
   }
 }
 
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
-  });
-}
-
-Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS_HEADERS });
-
-  try {
-    const body: Body = await req.json().catch(() => ({}));
-    const name = typeof body?.action === 'string' ? body.action : '';
-    if (!Object.hasOwn(actions, name)) throw new UserError('Yêu cầu không hợp lệ');
-    return json({ data: (await actions[name](req, body)) ?? null });
-  } catch (err) {
-    if (err instanceof UserError) return json({ error: err.message }, err.status);
-    console.error(err);
-    return json({ error: 'Có lỗi xảy ra, vui lòng thử lại!' }, 500);
-  }
+serve(async (req) => {
+  const body: Body = await req.json().catch(() => ({}));
+  const name = typeof body?.action === 'string' ? body.action : '';
+  if (!Object.hasOwn(actions, name)) throw new UserError('Yêu cầu không hợp lệ');
+  return await actions[name](req, body);
 });

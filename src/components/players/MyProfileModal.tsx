@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import type { Player, PlayerFormData } from '../../types';
+import type { ImageChange, Player, PlayerFormData } from '../../types';
+import { imageService } from '../../services/imageService';
 import { playerService } from '../../services/playerService';
 import { useToast } from '../../contexts/ToastContext';
 import { Modal } from '../ui/Modal';
@@ -10,12 +11,13 @@ const TITLE = 'Hồ sơ của tôi';
 interface MyProfileModalProps {
   /** The logged-in player's own id. Only used to show the profile; saving ignores it. */
   playerId: string;
+  teamId: string;
   onSaved: () => void;
   onClose: () => void;
 }
 
 /** Lets a player edit their own profile. */
-export const MyProfileModal: React.FC<MyProfileModalProps> = ({ playerId, onSaved, onClose }) => {
+export const MyProfileModal: React.FC<MyProfileModalProps> = ({ playerId, teamId, onSaved, onClose }) => {
   const { addToast } = useToast();
   const [player, setPlayer] = useState<Player | null>(null);
   const [hasFailed, setHasFailed] = useState(false);
@@ -36,8 +38,10 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({ playerId, onSave
     };
   }, [playerId]);
 
-  const handleSave = async (data: PlayerFormData) => {
-    await playerService.updateMyProfile(data);
+  const handleSave = async (data: PlayerFormData, avatar: ImageChange) => {
+    await imageService.save('avatars', teamId, avatar, player?.avatarPath, (avatarPath) =>
+      playerService.updateMyProfile(data, avatarPath)
+    );
     addToast('Cập nhật hồ sơ thành công!', 'success');
     onSaved();
   };

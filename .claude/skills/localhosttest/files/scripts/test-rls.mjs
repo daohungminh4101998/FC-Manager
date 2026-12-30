@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Kiểm tra quyền ở tầng database: mỗi vai trò chỉ đọc/ghi được đúng phần của mình.
-// Chạy lại mỗi khi sửa policy, hàm trong database hoặc Edge Function "accounts".
+// Chạy lại mỗi khi sửa policy, hàm trong database hoặc Edge Function.
 //
 // CHỈ chạy trên Supabase local, vì nó tạo và xóa dữ liệu. Bật trước bằng: npm run dev --localhosttest
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -401,7 +401,177 @@ async function checkTransactions({ anon, star, viewer, adminA, adminB, superAdmi
 }
 
 // ---------------------------------------------------------------
-// 7. Edge Function "accounts".
+// 7. Ảnh: avatar cầu thủ và ảnh chứng minh đóng quỹ.
+// ---------------------------------------------------------------
+/** Phần đầu của một ảnh JPEG với kích thước cho trước, đủ để server nhận ra. */
+function jpeg(edge = 16, size = 0) {
+  const head = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, edge >> 8, edge & 255, edge >> 8, edge & 255, 1, 1, 0x11, 0]);
+  return Buffer.concat([head, randomBytes(Math.max(16, size - head.length))]);
+}
+
+async function invokeImages(client, body) {
+  const { data, error } = await client.functions.invoke('images', { body });
+  if (!error) return { path: data.data };
+  if (!error.context?.json) throw error;
+  return { status: error.context.status, message: (await error.context.json()).error };
+}
+
+const uploadImage = (client, bucket, teamId, bytes = jpeg(), type = 'image/jpeg') => {
+  const form = new FormData();
+  form.append('bucket', bucket);
+  form.append('teamId', teamId);
+  form.append('file', new Blob([bytes], { type }), 'anh.jpg');
+  return invokeImages(client, form);
+};
+const cleanupImages = async (client, bucket, ...paths) => (await invokeImages(client, { bucket, paths })).status ?? 'ok';
+const canOpen = async (client, bucket, path) => !(await client.storage.from(bucket).download(path)).error;
+const fileExists = (bucket, path) => canOpen(db, bucket, path);
+
+async function checkImages({ anon, star, mate, viewer, adminA, adminB, superAdmin }, a, b) {
+  const [AVATARS, PROOFS] = ['avatars', 'payment-proofs'];
+  const everyone = { anon, star, viewer, adminA, adminB, superAdmin };
+
+  // Ai tải được gì cho đội A. Tải thẳng vào Storage thì không ai được, kể cả Admin.
+  const allowed = { [AVATARS]: ['star', 'adminA', 'superAdmin'], [PROOFS]: ['adminA', 'superAdmin'] };
+  await Promise.all(
+    Object.entries(everyone).map(async ([name, client]) => {
+      for (const bucket of [AVATARS, PROOFS]) {
+        const { path, status } = await uploadImage(client, bucket, a.id);
+        const expected = allowed[bucket].includes(name);
+        check(`${name} · tải ${bucket} cho đội A`, path ? 'ok' : status, expected ? 'ok' : 403);
+        if (path) check(`${name} · dọn ảnh chưa dùng`, await cleanupImages(client, bucket, path), 'ok');
+        if (path) check(`${name} · ảnh chưa dùng đã mất`, await fileExists(bucket, path), false);
+
+        const direct = await client.storage.from(bucket).upload(`${a.id}/${randomUUID()}.jpg`, jpeg(), { contentType: 'image/jpeg' });
+        check(`${name} · tải thẳng vào ${bucket}`, !direct.error, false);
+      }
+    }),
+  );
+  check('adminA · đội không có thật', (await uploadImage(adminA, AVATARS, randomUUID())).status, 403);
+  check('adminA · mã đội bậy', (await uploadImage(adminA, AVATARS, 'x')).status, 403);
+  check('superAdmin · bucket lạ', (await uploadImage(superAdmin, 'khac', a.id)).status, 403);
+  check('superAdmin · gọi get_unused_images', !(await superAdmin.rpc('get_unused_images', { p_bucket: PROOFS, p_prefix: '' })).error, false);
+
+  // Nội dung file, dù khai loại là image/jpeg.
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+  for (const [label, bytes, status] of [
+    ['file chữ', Buffer.from('không phải ảnh'), 415],
+    ['file rỗng', Buffer.alloc(0), 415],
+    ['PNG', png, 415],
+    ['chữ ký JPEG rồi nội dung bậy', Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from('<script>alert(1)</script>')]), 415],
+    ['kích thước quá lớn', jpeg(5000), 400],
+    ['hơn 1 MB', jpeg(16, 1024 * 1024 + 1), 413],
+    ['hơn 3 MB', jpeg(16, 3 * 1024 * 1024), 413],
+  ]) {
+    check(`adminA · ${label}`, (await uploadImage(adminA, PROOFS, a.id, bytes)).status, status);
+  }
+  const { path: full } = await uploadImage(adminA, PROOFS, a.id, jpeg(1600, 1024 * 1024));
+  check('adminA · đúng 1 MB', !!full, true);
+
+  // Tải lên nhiều lần mà không lưu thì chỉ còn file cuối.
+  const { path: proof } = await uploadImage(adminA, PROOFS, a.id);
+  check('file bỏ dở lần trước đã mất', await fileExists(PROOFS, full), false);
+
+  // Gắn ảnh vào giao dịch.
+  const table = 'contribution_transactions';
+  const row = { contribution_id: a.due.id, amount: 1, method: 'cash', paid_at: '2026-01-01' };
+  const code = async (query) => {
+    const { data, error, status } = await query;
+    return error ? `${status} ${error.code}` : data.length;
+  };
+  const { path: proofB } = await uploadImage(adminB, PROOFS, b.id);
+  await must(adminB.from(table).update({ proof_path: proofB }).eq('contribution_id', b.due.id).select());
+  check('adminA · giao dịch không có ảnh', await code(adminA.from(table).insert(row).select('id')), 1);
+  const { id } = await must(adminA.from(table).insert({ ...row, proof_path: proof }).select('id').single());
+  check('adminA · trỏ sang ảnh đội B', await code(adminA.from(table).insert({ ...row, proof_path: proofB }).select('id')), '400 22023');
+  check('adminA · ảnh không có thật', await code(adminA.from(table).insert({ ...row, proof_path: `${a.id}/x.jpg` }).select('id')), '400 22023');
+  check('adminA · dùng chung một ảnh', await code(adminA.from(table).insert({ ...row, proof_path: proof }).select('id')), '409 23505');
+  check('star · gỡ ảnh chứng minh', await code(star.from(table).update({ proof_path: null }).eq('id', id).select('id')), '403 42501');
+
+  // Ai mở được ảnh chứng minh, dù ai cũng biết đúng đường dẫn.
+  const open = (client) => canOpen(client, PROOFS, proof);
+  for (const [name, client] of Object.entries({ ...everyone, mate })) {
+    const sees = name !== 'anon' && name !== 'adminB';
+    check(`${name} · mở ảnh chứng minh đội A`, await open(client), sees);
+    check(`${name} · tạo link chia sẻ ảnh chứng minh`, !(await client.storage.from(PROOFS).createSignedUrl(proof, 60)).error, false);
+  }
+  check('link công khai của ảnh chứng minh', (await fetch(anon.storage.from(PROOFS).getPublicUrl(proof).data.publicUrl)).ok, false);
+  check('adminA · liệt kê ảnh chứng minh', (await must(adminA.storage.from(PROOFS).list(a.id))).length, 0);
+  for (const [column, locked] of [['is_active', false], ['must_change_password', true]]) {
+    await must(db.from('login').update({ [column]: locked }).eq('id', a.accounts.admin.id).select());
+    check(`adminA bị khóa (${column}) · mở ảnh`, await open(adminA), false);
+    check(`adminA bị khóa (${column}) · tải ảnh`, (await uploadImage(adminA, PROOFS, a.id)).status, 403);
+    await must(db.from('login').update({ [column]: !locked }).eq('id', a.accounts.admin.id).select());
+  }
+
+  // Xóa: chỉ file không còn dùng, và chỉ trong đội mình.
+  await must(adminA.storage.from(PROOFS).remove([proof]));
+  check('adminA · xóa thẳng trong Storage', await fileExists(PROOFS, proof), true);
+  check('adminA · dọn ảnh đang dùng', await cleanupImages(adminA, PROOFS, proof), 'ok');
+  check('ảnh đang dùng vẫn còn', await fileExists(PROOFS, proof), true);
+  const { path: newProof } = await uploadImage(adminA, PROOFS, a.id);
+  await must(adminA.from(table).update({ proof_path: newProof }).eq('id', id).select());
+  for (const [name, client] of Object.entries({ anon, star, viewer, adminB })) {
+    check(`${name} · dọn ảnh cũ của đội A`, await cleanupImages(client, PROOFS, proof), 403);
+  }
+  check('đường dẫn bậy', await cleanupImages(superAdmin, PROOFS, `${a.id}/`), 400);
+  check('bị từ chối thì ảnh cũ vẫn còn', await fileExists(PROOFS, proof), true);
+  check('adminA · đổi ảnh rồi dọn', await cleanupImages(adminA, PROOFS, proof, newProof), 'ok');
+  check('ảnh cũ đã mất', await fileExists(PROOFS, proof), false);
+  check('ảnh mới vẫn còn', await fileExists(PROOFS, newProof), true);
+  await must(adminA.from(table).delete().eq('id', id).select());
+  check('adminA · xóa giao dịch rồi dọn', await cleanupImages(adminA, PROOFS, newProof), 'ok');
+  check('ảnh của giao dịch đã xóa cũng mất', await fileExists(PROOFS, newProof), false);
+
+  // Avatar.
+  const profile = { p_name: 'Ngôi Sao', p_jersey_number: 7, p_position: 'MID', p_phone: '' };
+  const save = async (client, avatar) => {
+    const { error, status } = await client.rpc('update_my_profile', avatar === undefined ? profile : { ...profile, p_avatar_path: avatar });
+    return error ? `${status} ${error.code}` : 'ok';
+  };
+  const player = (playerId) => must(db.from('players').select('name, avatar_path').eq('id', playerId).single());
+  const setAvatar = (client, playerId, avatar) => code(client.from('players').update({ avatar_path: avatar }).eq('id', playerId).select('id'));
+
+  const { path: avatar } = await uploadImage(star, AVATARS, a.id);
+  check('star · lưu avatar của mình', await save(star, avatar), 'ok');
+  check('avatar đã lưu', (await player(a.star.id)).avatar_path, avatar);
+  check('avatar mở được không cần đăng nhập', (await fetch(anon.storage.from(AVATARS).getPublicUrl(avatar).data.publicUrl)).ok, true);
+  check('anon · liệt kê avatar', (await must(anon.storage.from(AVATARS).list(a.id))).length, 0);
+  check('star · lưu hồ sơ, không đổi ảnh', await save(star), 'ok');
+  check('avatar giữ nguyên', (await player(a.star.id)).avatar_path, avatar);
+  const { path: avatarB } = await uploadImage(adminB, AVATARS, b.id);
+  profile.p_name = 'Tên khác';
+  check('star · dùng ảnh đội B', await save(star, avatarB), '400 22023');
+  check('ảnh sai thì hồ sơ cũng không đổi', JSON.stringify(await player(a.star.id)), JSON.stringify({ name: 'Ngôi Sao', avatar_path: avatar }));
+  const { path: spare } = await uploadImage(star, AVATARS, a.id);
+  check('star · đổi avatar của mate', await setAvatar(star, a.mate.id, spare), '403 42501');
+  check('star · xóa avatar của mate', await setAvatar(star, a.mate.id, null), '403 42501');
+  for (const [name, client, status] of [['anon', anon, '401 42501'], ['viewer', viewer, '403 42501'], ['adminA', adminA, '403 42501']]) {
+    check(`${name} · lưu avatar của mình`, await save(client, null), status);
+  }
+  const { path: avatarMate } = await uploadImage(adminA, AVATARS, a.id);
+  check('adminA · đổi avatar cho mate', await setAvatar(adminA, a.mate.id, avatarMate), 1);
+  check('adminB · đổi avatar đội A', await setAvatar(adminB, a.mate.id, null), 0);
+  check('star · dọn avatar mate đang dùng', await cleanupImages(star, AVATARS, avatarMate), 'ok');
+  check('avatar của mate vẫn còn', await fileExists(AVATARS, avatarMate), true);
+  check('star · xóa avatar của mình', await save(star, null), 'ok');
+  check('star · dọn avatar cũ', await cleanupImages(star, AVATARS, avatar), 'ok');
+  check('avatar cũ đã mất', await fileExists(AVATARS, avatar), false);
+
+  // Cầu thủ mới kèm ảnh, rồi xóa hẳn.
+  const { path: avatarNew } = await uploadImage(adminA, AVATARS, a.id);
+  const fresh = await must(adminA.from('players').insert({ name: 'mới', jerseyNumber: 1, position: 'GK', team_id: a.id, avatar_path: avatarNew }).select('id').single());
+  await must(adminA.from('players').delete().eq('id', fresh.id).select());
+  check('adminA · xóa cầu thủ rồi dọn', await cleanupImages(adminA, AVATARS, avatarNew), 'ok');
+  check('avatar của cầu thủ đã xóa cũng mất', await fileExists(AVATARS, avatarNew), false);
+
+  // Để checkAccountsFunction kiểm tra xóa đội là xóa ảnh.
+  check('adminB · gắn avatar', await setAvatar(adminB, b.star.id, avatarB), 1);
+  b.images = [[PROOFS, proofB], [AVATARS, avatarB]];
+}
+
+// ---------------------------------------------------------------
+// 8. Edge Function "accounts".
 // ---------------------------------------------------------------
 async function checkAccountsFunction(clients, a, b) {
   const { anon, star, viewer, adminA, adminB, superAdmin } = clients;
@@ -467,10 +637,12 @@ async function checkAccountsFunction(clients, a, b) {
   check('Admin đã xóa không đăng nhập được', (await login(adminName, temporary)) === null, true);
 
   // Xóa vĩnh viễn đội
+  for (const [bucket, path] of b.images) check(`ảnh ${bucket} đội B đang có`, await fileExists(bucket, path), true);
   check('superAdmin · xóa đội B', await call(superAdmin, 'deleteTeam', { teamId: b.id }), 'ok');
   check('dữ liệu đội B đã xóa', (await must(db.from('players').select('id').eq('team_id', b.id))).length, 0);
   check('nhật ký quỹ đội B đã xóa', sql(`select count(*) from private.contribution_transaction_logs where team_id = '${b.id}'`), '0');
   check('tài khoản đội B đã xóa', (await login(b.accounts.admin.username)) === null, true);
+  for (const [bucket, path] of b.images) check(`ảnh ${bucket} đội B đã xóa`, await fileExists(bucket, path), false);
 }
 
 // ---------------------------------------------------------------
@@ -508,6 +680,7 @@ try {
   await checkLocks(clients, a);
   await checkPlayerProfile(clients, a, b);
   await checkTransactions(clients, a);
+  await checkImages(clients, a, b);
   await checkAccountsFunction(clients, a, b);
 } catch (err) {
   // Quyền bị hở có thể làm hỏng dữ liệu thử giữa chừng: vẫn in những chỗ sai đã thấy.
@@ -517,6 +690,12 @@ try {
   const ids = teams.length ? await authIds(teams.map((t) => t.id)) : [];
   const { data: leftovers } = await db.from('teams').select('id').like('name', `Test % ${suffix}`);
   for (const team of leftovers ?? []) await db.rpc('delete_team', { p_team_id: team.id });
+  for (const { id } of teams) {
+    for (const bucket of ['avatars', 'payment-proofs']) {
+      const { data: files } = await db.rpc('get_unused_images', { p_bucket: bucket, p_prefix: `${id}/` });
+      if (files?.length) await db.storage.from(bucket).remove(files);
+    }
+  }
   if (superAccount?.isNew) ids.push(superAccount.id);
   await Promise.all(ids.map((id) => db.auth.admin.deleteUser(id)));
 }

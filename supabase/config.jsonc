@@ -23,6 +23,10 @@
     "accounts": {
       // Hàm tự xác thực người gọi, vì đăng ký bằng mã mời thì chưa có phiên đăng nhập.
       "verify_jwt": false
+    },
+    "images": {
+      // Hàm tự xác thực: hỏi database bằng phiên của người gọi trước khi làm gì.
+      "verify_jwt": false
     }
   }
 }

@@ -1,12 +1,14 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Plus, Pencil, Ban, RotateCcw, Phone, KeyRound } from 'lucide-react';
 import { accountService } from '../services/accountService';
+import { imageService } from '../services/imageService';
 import { playerService } from '../services/playerService';
-import type { Player, PlayerAccount, PlayerFormData, Position } from '../types';
+import type { ImageChange, Player, PlayerAccount, PlayerFormData, Position } from '../types';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { SearchInput } from '../components/ui/SearchInput';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { PlayerAvatar } from '../components/players/PlayerAvatar';
 import { PlayerFormModal } from '../components/players/PlayerFormModal';
 import { ResetPasswordDialog } from '../components/players/ResetPasswordDialog';
 import { InviteCodeCard } from '../components/teams/InviteCodeCard';
@@ -71,14 +73,13 @@ export const PlayersPage: React.FC = () => {
     setIsModalOpen(true);
   };
 
-  const handleSave = async (data: PlayerFormData) => {
-    if (editingPlayer) {
-      await playerService.update(editingPlayer.id, data);
-      addToast('Cập nhật cầu thủ thành công!', 'success');
-    } else {
-      await playerService.create(teamId, data);
-      addToast('Thêm cầu thủ thành công!', 'success');
-    }
+  const handleSave = async (data: PlayerFormData, avatar: ImageChange) => {
+    await imageService.save('avatars', teamId, avatar, editingPlayer?.avatarPath, (avatarPath) =>
+      editingPlayer
+        ? playerService.update(editingPlayer.id, data, avatarPath)
+        : playerService.create(teamId, data, avatarPath)
+    );
+    addToast(editingPlayer ? 'Cập nhật cầu thủ thành công!' : 'Thêm cầu thủ thành công!', 'success');
     setIsModalOpen(false);
     load();
   };
@@ -207,11 +208,7 @@ export const PlayersPage: React.FC = () => {
             <div className="sm:hidden divide-y divide-white/5">
               {filtered.map((p) => (
                 <div key={p.id} className="p-4 flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-emerald-500/20 to-green-500/10 border border-emerald-500/20 flex items-center justify-center shrink-0">
-                    <span className="text-sm font-bold text-emerald-400">
-                      {p.name.charAt(0)}
-                    </span>
-                  </div>
+                  <PlayerAvatar name={p.name} src={imageService.getAvatarUrl(p.avatarPath)} className="w-11 h-11 rounded-xl text-sm" />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-white truncate">{p.name}</span>
@@ -301,11 +298,7 @@ export const PlayersPage: React.FC = () => {
                       <td className="px-5 py-4 text-white/30">{index + 1}</td>
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500/20 to-green-500/10 border border-emerald-500/20 flex items-center justify-center">
-                            <span className="text-xs font-bold text-emerald-400">
-                              {p.name.charAt(0)}
-                            </span>
-                          </div>
+                          <PlayerAvatar name={p.name} src={imageService.getAvatarUrl(p.avatarPath)} className="w-9 h-9 rounded-xl text-xs" />
                           <span className="font-medium text-white">{p.name}</span>
                         </div>
                       </td>
