@@ -194,7 +194,9 @@ export const contributionService = {
     if (error) throw error;
   },
 
-  // Record a payment transaction
+  // The player's amount_paid and status are never written from here: on every insert, update or
+  // delete of a transaction the database recomputes them
+  // (supabase/sql/10_contribution_transaction_edit.sql).
   addTransaction: async (
     contributionPlayerId: string,
     amount: number,
@@ -222,8 +224,7 @@ export const contributionService = {
   },
 
   // Both return false when the transaction no longer exists, e.g. another admin just deleted it.
-  // The database then recomputes the player's amount_paid and status, and logs the change
-  // (supabase/sql/10_contribution_transaction_edit.sql).
+  // The database logs who changed what.
   updateTransaction: async (id: string, data: PaymentFormData): Promise<boolean> => {
     const { data: updated, error } = await supabaseClient
       .from('contribution_transactions')
@@ -251,44 +252,6 @@ export const contributionService = {
     return deleted.length > 0;
   },
 
-  // Update player payment status after a transaction. SQL 10 makes the database do this itself
-  // and override what is written here, so this can go once 10 has run on production.
-  updatePlayerPayment: async (
-    contributionPlayerId: string,
-    amountPaid: number
-  ): Promise<void> => {
-    // Get current player record
-    const { data: playerData, error: fetchError } = await supabaseClient
-      .from('contribution_players')
-      .select('amount_due, amount_paid')
-      .eq('id', contributionPlayerId)
-      .single();
-
-    if (fetchError) throw fetchError;
-    if (!playerData) throw new Error('Player record not found');
-
-    const newAmountPaid = (playerData.amount_paid ?? 0) + amountPaid;
-    let status: ContributionPaymentStatus;
-    if (newAmountPaid >= playerData.amount_due) {
-      status = 'paid';
-    } else if (newAmountPaid > 0) {
-      status = 'partial';
-    } else {
-      status = 'unpaid';
-    }
-    // Note: exempt status is not changed via payments; assume set elsewhere.
-
-    const { error: updateError } = await supabaseClient
-      .from('contribution_players')
-      .update({
-        amount_paid: newAmountPaid,
-        status,
-      })
-      .eq('id', contributionPlayerId);
-
-    if (updateError) throw updateError;
-  },
-
   // Records everything the player still owes as one transaction, and returns the amount (0 if
   // nothing was owed). The balance is read here, not taken from the page: a team can have
   // several admins recording payments, so the page may be out of date and would collect the
@@ -310,7 +273,6 @@ export const contributionService = {
     if (remaining <= 0) return 0;
 
     await contributionService.addTransaction(contributionPlayerId, remaining, method, paidAt);
-    await contributionService.updatePlayerPayment(contributionPlayerId, remaining);
     return remaining;
   },
 

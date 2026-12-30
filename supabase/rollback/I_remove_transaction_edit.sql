@@ -1,8 +1,8 @@
 -- I — Bỏ phần tự tính số liệu và nhật ký giao dịch quỹ, ngược lại với file 10.
 --
 -- Thường không cần tới: quay lại code là đủ, app cũ vẫn chạy với các phần này. Chỉ chạy khi
--- muốn bỏ hẳn, và phải quay lại code TRƯỚC: app mới sửa, xóa giao dịch mà không có phần này
--- thì "Đã đóng" sẽ không được tính lại.
+-- muốn bỏ hẳn, và phải quay lại code TRƯỚC: app mới thu tiền, sửa hay xóa giao dịch mà không
+-- có phần này thì "Đã đóng" sẽ không được tính lại.
 --
 -- Không đụng tới giao dịch và số liệu đang có. Bảng nhật ký được giữ lại để tra cứu, chỉ là
 -- không ghi thêm nữa. Muốn xóa luôn: drop table private.contribution_transaction_logs;
