@@ -25,6 +25,9 @@ type SortKey = 'name' | 'matchesPlayed' | 'matchesAbsent' | 'totalGoals' | 'tota
 type YearFilter = 'all' | number;
 type BadgeVariant = 'emerald' | 'blue' | 'amber' | 'red' | 'purple' | 'gray';
 
+/** Số trận bắt gôn tối thiểu để được xét "Thủ môn xuất sắc nhất" */
+const MIN_BEST_GOALKEEPER_MATCHES = 15;
+
 const resultMeta: Record<MatchResult, { label: string; variant: BadgeVariant }> = {
   Win: { label: 'Thắng', variant: 'emerald' },
   Draw: { label: 'Hoà', variant: 'amber' },
@@ -241,7 +244,9 @@ export const StatisticsPage: React.FC = () => {
       });
     });
 
-    return rankings.sort((a, b) => a.concededPerMatch - b.concededPerMatch);
+    return rankings.sort(
+      (a, b) => a.concededPerMatch - b.concededPerMatch || b.totalMatchesPlayed - a.totalMatchesPlayed
+    );
   }, [yearGoalkeeperStats, players]);
 
   const defenderRankings: DefenderRanking[] = useMemo(() => {
@@ -322,6 +327,11 @@ export const StatisticsPage: React.FC = () => {
   const topScorer = [...stats].sort((a, b) => b.totalGoals - a.totalGoals)[0];
   const topAssist = [...stats].sort((a, b) => b.totalAssists - a.totalAssists)[0];
   const mostPresent = [...stats].sort((a, b) => b.matchesPlayed - a.matchesPlayed)[0];
+  // goalkeeperRankings đã xếp theo bàn thua/trận tăng dần. Số trận là tổng các số lẻ
+  // (0-1 mỗi trận) nên làm tròn trước khi so sánh, tránh trường hợp 14.999... bị loại.
+  const bestGoalkeeper = goalkeeperRankings.find(
+    (r) => Number(r.totalMatchesPlayed.toFixed(2)) >= MIN_BEST_GOALKEEPER_MATCHES
+  );
 
   if (loading) {
     return (
@@ -413,7 +423,7 @@ export const StatisticsPage: React.FC = () => {
       )}
 
       {/* Highlight Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className={`grid grid-cols-1 gap-4 ${bestGoalkeeper ? 'sm:grid-cols-2 min-[85rem]:grid-cols-4' : 'sm:grid-cols-3'}`}>
         {topScorer && topScorer.totalGoals > 0 && (
           <button
             onClick={() => openDetail(topScorer, 'goals')}
@@ -457,6 +467,26 @@ export const StatisticsPage: React.FC = () => {
             <p className="text-base font-bold text-white">{mostPresent.player.name}</p>
             <p className="text-2xl font-black text-emerald-400">{mostPresent.matchesPlayed} trận</p>
           </div>
+        )}
+        {bestGoalkeeper && (
+          <button
+            onClick={() => openGoalkeeperDetail(bestGoalkeeper)}
+            className="text-left bg-blue-500/5 border border-blue-500/20 rounded-2xl p-4
+              hover:border-blue-500/40 hover:bg-blue-500/10 transition-all active:scale-[0.98] group"
+          >
+            <div className="flex items-center gap-2 mb-2">
+              <Shield className="w-4 h-4 text-blue-400" />
+              <span className="text-xs text-blue-400 font-medium">Thủ môn xuất sắc nhất</span>
+              <span className="ml-auto text-[10px] text-blue-400/50 group-hover:text-blue-400/80 transition-colors">
+                Chi tiết →
+              </span>
+            </div>
+            <p className="text-base font-bold text-white">{bestGoalkeeper.player.name}</p>
+            <p className="text-2xl font-black text-blue-400">
+              {bestGoalkeeper.concededPerMatch.toFixed(2)}{' '}
+              <span className="text-sm font-semibold">bàn thua/trận</span>
+            </p>
+          </button>
         )}
       </div>
 
