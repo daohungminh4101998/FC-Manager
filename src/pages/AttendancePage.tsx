@@ -16,6 +16,7 @@ import { VenueLink } from "../components/ui/VenueLink";
 import { useToast } from "../contexts/ToastContext";
 import { useAuth } from "../contexts/AuthContext";
 import { useTeamId } from "../contexts/TeamContext";
+import { getMatchTitle } from "../utils/match";
 import dayjs from "dayjs";
 import clsx from "clsx";
 import LineUpPage from "./LineUpPage";
@@ -154,7 +155,7 @@ export const AttendancePage: React.FC = () => {
         >
           {matches.map((m) => (
             <option key={m.id} value={m.id}>
-              vs {m.opponent} — {dayjs(m.date).format("DD/MM/YYYY")} — {m.venue}
+              {getMatchTitle(m)} — {dayjs(m.date).format("DD/MM/YYYY")} — {m.venue}
             </option>
           ))}
         </select>

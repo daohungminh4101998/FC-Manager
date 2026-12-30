@@ -39,7 +39,9 @@ Phải đăng nhập mới xem được dữ liệu; chỉ `/intro`, `/login`, `
 
 ## 2. Quản lý trận đấu (`/matches`)
 
-- CRUD trận đấu: đối thủ, ngày thi đấu, địa điểm, ghi chú (tùy chọn). Chỉ Admin thao tác được.
+- CRUD trận đấu: loại trận, đối thủ, ngày thi đấu, địa điểm, ghi chú (tùy chọn). Chỉ Admin thao tác được.
+- **Loại trận**: "Thường" (mặc định) hoặc "Nội bộ" (đội tự chia nhau đá). Chọn lúc tạo và **không đổi được sau đó**, cả hai chiều.
+- **Trận nội bộ** không có đối thủ và không có kết quả, hiển thị là "Trận nội bộ" kèm nhãn "Nội bộ". Không chia 2 đội: mọi cầu thủ được điểm danh và ghi bàn, kiến tạo như trận thường. Ô link highlight luôn hiện trong form (trận thường chỉ hiện khi đã có kết quả).
 - Trận được coi là **"đã đấu" (quá khứ)** nếu ngày thi đấu không sau ngày hiện tại; **"sắp tới"** nếu sau ngày hiện tại. Quy tắc so sánh ngày này (`dayjs(m.date).isAfter(dayjs())`) được dùng lặp lại ở Dashboard, Thống kê và Sau trận để lọc trận.
 - Database có lịch chạy tự động tạo một trận "Không rõ" cho ngày hiện tại nếu ngày đó chưa có trận — chỉ áp dụng cho đội FC Anh Em.
 - Link nhanh "Cập nhật sau trận" trên mỗi trận đã đấu chỉ hiển thị với Admin (khớp với việc trang Sau trận chỉ Admin được vào).
@@ -67,6 +69,7 @@ Chỉ áp dụng cho **trận đã đấu**. Nếu trận chưa có dữ liệu 
 
 Có bộ lọc **năm** dùng chung cho toàn trang (mặc định "Tất cả", hoặc chọn 1 năm cụ thể dựa trên năm thi đấu) — mọi số liệu bên dưới đều được tính lại theo năm đã chọn.
 
+- **Trận nội bộ** không tính vào thắng/hòa/thua, tỷ lệ thắng (cả tử số lẫn mẫu số), các chuỗi trận, 5 trận gần nhất và kết quả theo mùa; không làm đứt chuỗi. Mọi số liệu khác vẫn tính, gồm cả bàn thua và số trận của thủ môn.
 - **Bảng tổng hợp theo cầu thủ** (giữ từ trước): số trận tham dự / vắng của mỗi cầu thủ (chỉ tính trận đã đấu), tổng bàn thắng, tổng bàn thua (cộng dồn từ vai trò thủ môn), tổng kiến tạo. Vắng > 2 trận được tô đỏ cảnh báo. Có 3 thẻ nổi bật: Vua phá lưới, Vua kiến tạo, Tham dự nhiều nhất. Có thể sắp xếp theo mọi cột, tìm kiếm theo tên.
 - **Vua phá lưới** (danh sách đầy đủ, sắp xếp giảm dần theo bàn thắng): click vào một cầu thủ để xem chi tiết từng trận đã ghi bàn.
 - **Vua kiến tạo** (tương tự, sắp xếp theo kiến tạo).
@@ -77,7 +80,7 @@ Có bộ lọc **năm** dùng chung cho toàn trang (mặc định "Tất cả",
 
 Trang tổng quan, tổng hợp dữ liệu từ các module khác, không có nghiệp vụ tính toán riêng:
 
-- Thẻ số liệu: tổng cầu thủ, tổng trận đấu, tổng bàn thắng, tổng kiến tạo (toàn bộ trận, không phân biệt quá khứ/tương lai, không lọc theo năm).
+- Thẻ số liệu: tổng cầu thủ, tổng trận đấu, tổng bàn thắng, tổng kiến tạo (toàn bộ trận, gồm cả trận nội bộ, không phân biệt quá khứ/tương lai, không lọc theo năm).
 - "Trận tiếp theo": trận đầu tiên có ngày sau hôm nay.
 - "Trận đã đấu": 4 trận gần nhất trong số các trận đã diễn ra.
 - Danh sách rút gọn cầu thủ.

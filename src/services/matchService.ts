@@ -1,10 +1,11 @@
-import type { Match, MatchFormData } from '../types';
+import type { Match, MatchFormData, MatchUpdateData } from '../types';
 import { supabaseClient } from "../apis/common";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function mapMatchRow(row: any): Match {
   return {
     id: row.id,
+    type: row.match_type,
     opponent: row.opponent,
     date: row.match_date,
     venue: row.venue,
@@ -49,6 +50,7 @@ export const matchService = {
       .from('matches')
       .insert({
         team_id: teamId,
+        match_type: formData.type,
         opponent: formData.opponent,
         match_date: formData.date,
         venue: formData.venue,
@@ -65,7 +67,7 @@ export const matchService = {
     return mapMatchRow(data);
   },
 
-  update: async (id: string, formData: MatchFormData): Promise<Match> => {
+  update: async (id: string, formData: MatchUpdateData): Promise<Match> => {
     const { data, error } = await supabaseClient
       .from('matches')
       .update({

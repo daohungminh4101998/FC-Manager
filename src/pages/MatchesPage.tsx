@@ -13,7 +13,7 @@ import {
 import { matchService } from "../services/matchService";
 import { attendanceService } from "../services/attendanceService";
 import { performanceService } from "../services/performanceService";
-import type { Match, MatchFormData, MatchResult } from "../types";
+import type { Match, MatchResult, MatchType, MatchUpdateData } from "../types";
 import { Modal } from "../components/ui/Modal";
 import { Button } from "../components/ui/Button";
 import { Input, Textarea, Select } from "../components/ui/FormControls";
@@ -25,6 +25,7 @@ import { useToast } from "../contexts/ToastContext";
 import { useAuth } from "../contexts/AuthContext";
 import { useTeamId } from "../contexts/TeamContext";
 import { getYouTubeEmbedUrl } from "../utils/youtube";
+import { getMatchTitle, INTERNAL_MATCH_TITLE } from "../utils/match";
 import dayjs from "dayjs";
 import { Link } from "react-router-dom";
 
@@ -39,7 +40,13 @@ const resultMeta: Record<
   Loss: { label: "Thua", variant: "red" },
 };
 
+const MATCH_TYPE_OPTIONS: { value: MatchType; label: string }[] = [
+  { value: "Normal", label: "Thường" },
+  { value: "Internal", label: "Nội bộ" },
+];
+
 interface MatchFormValues {
+  type: MatchType;
   opponent: string;
   date: string;
   venue: string;
@@ -79,6 +86,9 @@ export const MatchesPage: React.FC = () => {
   } = useForm<MatchFormValues>();
 
   const watchedResult = watch("result");
+  const watchedType = watch("type");
+  // The type is locked once the match exists.
+  const isInternal = (editingMatch?.type ?? watchedType) === "Internal";
 
   const load = useCallback(async () => {
     const data = await matchService.getAll(teamId);
@@ -92,6 +102,7 @@ export const MatchesPage: React.FC = () => {
   const openCreate = () => {
     setEditingMatch(null);
     reset({
+      type: "Normal",
       opponent: "",
       date: dayjs().format("YYYY-MM-DD"),
       venue: "",
@@ -106,6 +117,7 @@ export const MatchesPage: React.FC = () => {
   const openEdit = (m: Match) => {
     setEditingMatch(m);
     reset({
+      type: m.type,
       opponent: m.opponent,
       date: m.date,
       venue: m.venue,
@@ -119,21 +131,21 @@ export const MatchesPage: React.FC = () => {
 
   const onSubmit = async (data: MatchFormValues) => {
     setIsSubmitting(true);
-    const payload: MatchFormData = {
-      opponent: data.opponent,
+    const details: MatchUpdateData = {
+      opponent: isInternal ? INTERNAL_MATCH_TITLE : data.opponent,
       date: data.date,
       venue: data.venue,
       note: data.note,
-      result: data.result || null,
+      result: isInternal ? null : data.result || null,
       locationUrl: data.locationUrl || null,
       highlightUrl: data.highlightUrl || null,
     };
     try {
       if (editingMatch) {
-        await matchService.update(editingMatch.id, payload);
+        await matchService.update(editingMatch.id, details);
         addToast("Cập nhật trận đấu thành công!", "success");
       } else {
-        await matchService.create(teamId, payload);
+        await matchService.create(teamId, { ...details, type: data.type });
         addToast("Thêm trận đấu thành công!", "success");
       }
       setIsModalOpen(false);
@@ -181,7 +193,12 @@ export const MatchesPage: React.FC = () => {
     if (!deleteTarget) return;
     try {
       await matchService.delete(deleteTarget.id);
-      addToast(`Đã xóa trận đấu vs ${deleteTarget.opponent}`, "success");
+      addToast(
+        deleteTarget.type === "Internal"
+          ? "Đã xóa trận nội bộ"
+          : `Đã xóa trận đấu vs ${deleteTarget.opponent}`,
+        "success",
+      );
       closeDeleteDialog();
       load();
     } catch {
@@ -199,9 +216,9 @@ export const MatchesPage: React.FC = () => {
       goalkeepers === 0 &&
       defenders === 0
     ) {
-      return `Bạn có chắc muốn xóa trận đấu "vs ${deleteTarget.opponent}"? Trận này chưa có dữ liệu điểm danh/thành tích nào.`;
+      return `Bạn có chắc muốn xóa trận đấu "${getMatchTitle(deleteTarget)}"? Trận này chưa có dữ liệu điểm danh/thành tích nào.`;
     }
-    return `Xóa trận đấu "vs ${deleteTarget.opponent}" sẽ xóa VĨNH VIỄN ${attendance} lượt điểm danh, ${scorers} cầu thủ ghi bàn/kiến tạo, ${goalkeepers} thủ môn, ${defenders} hậu vệ đã ghi nhận cho trận này. Hành động không thể hoàn tác.`;
+    return `Xóa trận đấu "${getMatchTitle(deleteTarget)}" sẽ xóa VĨNH VIỄN ${attendance} lượt điểm danh, ${scorers} cầu thủ ghi bàn/kiến tạo, ${goalkeepers} thủ môn, ${defenders} hậu vệ đã ghi nhận cho trận này. Hành động không thể hoàn tác.`;
   })();
 
   const filtered = matches.filter(
@@ -245,6 +262,9 @@ export const MatchesPage: React.FC = () => {
               >
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex items-center gap-2">
+                    {match.type === "Internal" && (
+                      <Badge variant="blue">Nội bộ</Badge>
+                    )}
                     {match.result ? (
                       <Badge variant={resultMeta[match.result].variant}>
                         {resultMeta[match.result].label}
@@ -274,7 +294,7 @@ export const MatchesPage: React.FC = () => {
                 </div>
 
                 <h3 className="text-lg font-bold text-white mb-3">
-                  vs {match.opponent}
+                  {getMatchTitle(match)}
                 </h3>
 
                 <div className="space-y-2">
@@ -341,13 +361,37 @@ export const MatchesPage: React.FC = () => {
         title={editingMatch ? "Sửa thông tin trận đấu" : "Thêm trận đấu mới"}
       >
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <Input
-            label="Đối thủ"
-            required
-            placeholder="FC Sao Đỏ"
-            {...register("opponent", { required: "Vui lòng nhập tên đối thủ" })}
-            error={errors.opponent?.message}
-          />
+          {editingMatch ? (
+            <div>
+              <Select
+                label="Loại trận"
+                value={editingMatch.type}
+                disabled
+                className="opacity-60 cursor-not-allowed"
+                options={MATCH_TYPE_OPTIONS}
+              />
+              <p className="mt-1.5 text-xs text-white/40">
+                Không đổi được loại trận sau khi tạo
+              </p>
+            </div>
+          ) : (
+            <Select
+              label="Loại trận"
+              {...register("type")}
+              options={MATCH_TYPE_OPTIONS}
+            />
+          )}
+          {!isInternal && (
+            <Input
+              label="Đối thủ"
+              required
+              placeholder="FC Sao Đỏ"
+              {...register("opponent", {
+                required: "Vui lòng nhập tên đối thủ",
+              })}
+              error={errors.opponent?.message}
+            />
+          )}
           <Input
             label="Ngày thi đấu"
             required
@@ -368,23 +412,25 @@ export const MatchesPage: React.FC = () => {
             placeholder="Ghi chú về trận đấu..."
             {...register("note")}
           />
-          <Select
-            label="Kết quả"
-            {...register("result")}
-            options={[
-              { value: "", label: "-- Chưa cập nhật --" },
-              { value: "Win", label: "Thắng" },
-              { value: "Draw", label: "Hoà" },
-              { value: "Loss", label: "Thua" },
-            ]}
-          />
+          {!isInternal && (
+            <Select
+              label="Kết quả"
+              {...register("result")}
+              options={[
+                { value: "", label: "-- Chưa cập nhật --" },
+                { value: "Win", label: "Thắng" },
+                { value: "Draw", label: "Hoà" },
+                { value: "Loss", label: "Thua" },
+              ]}
+            />
+          )}
           <Input
             label="Link địa điểm (Google Maps)"
             placeholder="https://maps.google.com/..."
             {...register("locationUrl", { pattern: URL_PATTERN })}
             error={errors.locationUrl?.message}
           />
-          {watchedResult && (
+          {(isInternal || watchedResult) && (
             <Input
               label="Link highlight (YouTube)"
               placeholder="https://youtube.com/watch?v=..."
@@ -442,7 +488,7 @@ export const MatchesPage: React.FC = () => {
                     src={embedUrl}
                     className="w-full h-full"
                     allowFullScreen
-                    title={`Highlight vs ${highlightMatch.opponent}`}
+                    title={`Highlight ${getMatchTitle(highlightMatch)}`}
                   />
                 </div>
               ) : (
@@ -459,7 +505,7 @@ export const MatchesPage: React.FC = () => {
               );
             })()}
             <p className="mt-3 px-4 sm:px-0 text-sm text-white/60 text-center sm:text-left">
-              vs {highlightMatch.opponent}
+              {getMatchTitle(highlightMatch)}
             </p>
           </div>
         </div>
