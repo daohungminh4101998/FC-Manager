@@ -17,7 +17,12 @@ interface ImagePickerProps {
   disabled?: boolean;
 }
 
-/** Picks, replaces or removes one optional image. Nothing is uploaded until the form is saved. */
+const hasFiles = (e: { dataTransfer: DataTransfer | null }) => !!e.dataTransfer?.types.includes('Files');
+
+/**
+ * Picks, replaces or removes one optional image, by button or by dropping a file on it.
+ * Nothing is uploaded until the form is saved.
+ */
 export const ImagePicker: React.FC<ImagePickerProps> = ({
   label,
   value,
@@ -30,6 +35,7 @@ export const ImagePicker: React.FC<ImagePickerProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const [fileUrl, setFileUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
 
   useEffect(() => {
     if (!value) return;
@@ -41,14 +47,53 @@ export const ImagePicker: React.FC<ImagePickerProps> = ({
     };
   }, [value]);
 
-  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    // Otherwise picking the same file again would not fire a change.
-    e.target.value = '';
-    if (!file) return;
+  // A file dropped next to the picker would make the browser open it and lose the whole form.
+  useEffect(() => {
+    const refuseFiles = (e: DragEvent) => {
+      if (e.defaultPrevented || !hasFiles(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
+    };
+    window.addEventListener('dragover', refuseFiles);
+    window.addEventListener('drop', refuseFiles);
+    return () => {
+      window.removeEventListener('dragover', refuseFiles);
+      window.removeEventListener('drop', refuseFiles);
+    };
+  }, []);
+
+  const pickFile = (file: File) => {
     const problem = getImageProblem(file);
     setError(problem);
     if (!problem) onChange(file);
+  };
+
+  const handleInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    // Otherwise picking the same file again would not fire a change.
+    e.target.value = '';
+    if (file) pickFile(file);
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    if (disabled || !hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    setIsDragOver(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    // Also fires when moving onto something inside the picker.
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setIsDragOver(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    setIsDragOver(false);
+    if (disabled || !hasFiles(e)) return;
+    e.preventDefault();
+    const { files } = e.dataTransfer;
+    if (files.length > 1) setError('Chỉ thả một ảnh thôi.');
+    else if (files[0]) pickFile(files[0]);
   };
 
   const handleRemove = () => {
@@ -58,11 +103,18 @@ export const ImagePicker: React.FC<ImagePickerProps> = ({
 
   const hasImage = value ? true : value === undefined && hasSaved;
   const url = value ? fileUrl : hasImage ? savedUrl : null;
+  const canDrop = isDragOver && !disabled;
 
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-sm font-medium text-white/80">{label}</span>
-      <div className="flex items-center gap-3">
+      <div
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className={`flex items-center gap-3 p-3 rounded-xl border border-dashed transition-colors duration-200
+          ${canDrop ? 'border-emerald-500 bg-emerald-500/10' : 'border-white/15'}`}
+      >
         {renderPreview(url)}
         <div className="flex flex-wrap gap-2">
           <Button
@@ -96,12 +148,15 @@ export const ImagePicker: React.FC<ImagePickerProps> = ({
         aria-label={label}
         tabIndex={-1}
         className="hidden"
-        onChange={handleFile}
+        onChange={handleInput}
       />
       {error ? (
         <p role="alert" className="text-xs text-red-400">{error}</p>
       ) : (
-        <p className="text-xs text-white/40">Không bắt buộc. JPG, PNG hoặc WebP, tối đa 10 MB.</p>
+        <p className="text-xs text-white/40">
+          Không bắt buộc. <span className="hidden pointer-fine:inline">Kéo thả ảnh vào khung hoặc bấm để chọn. </span>
+          JPG, PNG hoặc WebP, tối đa 10 MB.
+        </p>
       )}
     </div>
   );
