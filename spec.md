@@ -12,7 +12,7 @@ Phải đăng nhập mới xem được dữ liệu; chỉ `/intro`, `/login`, `
 
 - **SuperAdmin** ("Quản trị hệ thống"): chỉ có **duy nhất 1 tài khoản** (ràng buộc ở DB), không thuộc đội nào. Quản lý các đội và tài khoản Admin tại `/teams`; chọn một đội để thao tác như Admin của đội đó.
 - **Admin** ("Quản trị viên"): toàn quyền trong đội của mình. Mỗi Admin gắn với đúng 1 đội, một đội có thể có nhiều Admin. Chỉ SuperAdmin tạo được tài khoản Admin.
-- **Player** ("Cầu thủ"): chỉ xem dữ liệu của đội mình. Tại trang Điểm danh **chỉ thấy dòng của chính mình** và tự bật "Có mặt"/"Vắng mặt" rồi lưu; không có nút hành động hàng loạt. Không vào được trang "Sau trận". Trang Đóng quỹ hiện không giới hạn theo vai trò (xem mục 7).
+- **Player** ("Cầu thủ"): chỉ xem dữ liệu của đội mình, và tự sửa được **hồ sơ của chính mình** (xem mục 1). Tại trang Điểm danh **chỉ thấy dòng của chính mình** và tự bật "Có mặt"/"Vắng mặt" rồi lưu; không có nút hành động hàng loạt. Không vào được trang "Sau trận". Trang Đóng quỹ hiện không giới hạn theo vai trò (xem mục 7).
 - **User** ("Người xem"): vai trò cũ, chỉ xem; không tạo mới được nữa.
 
 **Quản lý đội** (`/teams`, chỉ SuperAdmin):
@@ -33,7 +33,10 @@ Phải đăng nhập mới xem được dữ liệu; chỉ `/intro`, `/login`, `
 
 ## 1. Quản lý cầu thủ (`/players`)
 
-- CRUD danh sách cầu thủ: tên, **số áo**, **vị trí** (`GK` Thủ môn, `DEF` Hậu vệ, `MID` Tiền vệ, `FWD` Tiền đạo), số điện thoại (tùy chọn). Chỉ Admin thao tác được; các vai trò khác chỉ xem.
+- CRUD danh sách cầu thủ: tên, **số áo**, **vị trí** (`GK` Thủ môn, `DEF` Hậu vệ, `MID` Tiền vệ, `FWD` Tiền đạo), số điện thoại (tùy chọn). Chỉ Admin thao tác được trên danh sách; các vai trò khác chỉ xem.
+- **Cầu thủ tự sửa hồ sơ**: bấm ô chữ cái đầu của tên đăng nhập trên thanh đầu trang để mở popup "Hồ sơ của tôi". Sửa được đúng 4 trường: tên, số áo (1–99), vị trí, số điện thoại. Có hiệu lực ngay, không cần Admin duyệt, không lưu lịch sử. Database lấy hồ sơ từ phiên đăng nhập nên không sửa được của người khác. Admin và "Người xem" không gắn với cầu thủ nào nên không có popup này.
+- **Không trùng họ tên** giữa các cầu thủ **đang hoạt động** trong cùng đội, áp dụng cho cả Admin lẫn cầu thủ, gồm cả lúc kích hoạt lại. Bỏ qua hoa thường và khoảng trắng thừa; khác dấu là tên khác. Số áo được phép trùng.
+- **Vô hiệu hóa** cầu thủ thì tài khoản của họ bị khóa ngay, kể cả đang đăng nhập; kích hoạt lại thì dùng lại được.
 - Tìm kiếm theo tên; xác nhận trước khi xóa (`ConfirmDialog`).
 - Đây là danh sách gốc dùng xuyên suốt các module khác (điểm danh, sau trận, thống kê, đóng quỹ, đăng ký tài khoản Player).
 

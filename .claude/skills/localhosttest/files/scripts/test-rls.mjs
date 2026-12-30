@@ -258,7 +258,102 @@ async function checkLocks({ star, adminA, viewer }, a) {
 }
 
 // ---------------------------------------------------------------
-// 5. Edge Function "accounts".
+// 5. Cầu thủ tự sửa hồ sơ, trùng họ tên, và vô hiệu hóa cầu thủ.
+// ---------------------------------------------------------------
+async function checkPlayerProfile({ anon, star, mate, viewer, adminA, superAdmin }, a, b) {
+  const profile = { p_name: `Ngôi Sao ${suffix}`, p_jersey_number: 10, p_position: 'FWD', p_phone: '0901234567' };
+  const save = async (client, changes = {}) => {
+    const { error, status } = await client.rpc('update_my_profile', { ...profile, ...changes });
+    return error ? `${status} ${error.code}` : 'ok';
+  };
+  const snapshot = async () =>
+    JSON.stringify([
+      await must(db.from('players').select('*').in('team_id', [a.id, b.id]).order('id')),
+      await must(db.from('login').select('*').in('team_id', [a.id, b.id]).order('id')),
+    ]);
+  const playerRow = (id) => must(db.from('players').select('*').eq('id', id).single());
+
+  // Sửa được đúng 4 trường, và chỉ ở dòng của mình.
+  const before = await must(db.from('players').select('*').in('team_id', [a.id, b.id]).order('id'));
+  check('star · sửa hồ sơ của mình', await save(star), 'ok');
+  const expected = before.map((row) =>
+    row.id === a.star.id ? { ...row, name: profile.p_name, jerseyNumber: 10, position: 'FWD', phone: '0901234567' } : row);
+  const after = await must(db.from('players').select('*').in('team_id', [a.id, b.id]).order('id'));
+  check('chỉ 4 trường của star thay đổi', JSON.stringify(after), JSON.stringify(expected));
+  check('star · lưu lại y nguyên', await save(star), 'ok');
+  check('star · bỏ trống số điện thoại', await save(star, { p_phone: '' }), 'ok');
+  check('mate · trùng số áo vẫn được', await save(mate, { p_name: 'mate' }), 'ok');
+
+  // Từ đây tới hết phần này không được có gì thay đổi.
+  const frozen = await snapshot();
+  const patch = async (client, id, set) => (await client.from('players').update(set).eq('id', id).select('id')).status;
+  check('star · sửa thẳng người khác', await patch(star, a.mate.id, { name: 'hack' }), 403);
+  check('star · sửa thẳng người đội khác', await patch(star, b.star.id, { name: 'hack' }), 403);
+  check('star · sửa thẳng dòng của mình', await patch(star, a.star.id, { phone: '1' }), 403);
+  check('star · tự đổi đội', await patch(star, a.star.id, { team_id: b.id }), 403);
+  check('viewer · sửa thẳng', await patch(viewer, a.mate.id, { name: 'hack' }), 403);
+  check('anon · sửa thẳng', await patch(anon, a.mate.id, { name: 'hack' }), 401);
+  for (const extra of [{ role: 'Admin' }, { p_role: 'Admin' }, { is_active: false }, { team_id: b.id }, { id: a.mate.id }, { p_player_id: a.mate.id }]) {
+    check(`star · gửi kèm ${Object.keys(extra)[0]}`, await save(star, extra), '404 PGRST202');
+  }
+  check('star · tự đổi cầu thủ liên kết', await reaches(star.from('login').update({ player_id: a.free.id }).eq('id', a.accounts.star.id).select('id')), false);
+  check('anon · gọi hàm', await save(anon), '401 42501');
+  for (const [name, client] of Object.entries({ viewer, adminA, superAdmin })) {
+    check(`${name} · gọi hàm`, await save(client), '403 42501');
+  }
+  await must(db.from('login').update({ must_change_password: true }).eq('id', a.accounts.star.id).select());
+  check('còn mật khẩu tạm · gọi hàm', await save(star), '403 42501');
+  await must(db.from('login').update({ must_change_password: false }).eq('id', a.accounts.star.id).select());
+  for (const [label, changes] of Object.entries({
+    'tên rỗng': { p_name: '  ' }, 'tên null': { p_name: null }, 'tên quá dài': { p_name: 'x'.repeat(101) },
+    'số áo 0': { p_jersey_number: 0 }, 'số áo 100': { p_jersey_number: 100 }, 'số áo null': { p_jersey_number: null },
+    'vị trí lạ': { p_position: 'ADMIN' }, 'vị trí null': { p_position: null }, 'số điện thoại quá dài': { p_phone: '0'.repeat(21) },
+  })) {
+    check(`star · ${label}`, await save(star, changes), '400 22023');
+  }
+
+  // Trùng họ tên với người đang hoạt động trong đội: chặn cả cầu thủ và admin.
+  for (const name of ['mate', ' MATE ', 'Free']) {
+    check(`star · trùng tên "${name}"`, await save(star, { p_name: name }), '409 23505');
+  }
+  const taken = profile.p_name.replace(' ', '  ').toUpperCase().normalize('NFD');
+  for (const [name, client] of Object.entries({ adminA, superAdmin })) {
+    const update = await client.from('players').update({ name: taken }).eq('id', a.mate.id).select('id');
+    check(`${name} · sửa thành tên trùng`, update.error?.code, '23505');
+    const insert = await client.from('players').insert({ name: taken, jerseyNumber: 9, position: 'GK', team_id: a.id });
+    check(`${name} · thêm người trùng tên`, insert.error?.code, '23505');
+  }
+  check('không có gì thay đổi', await snapshot(), frozen);
+
+  check('star · trùng tên người đã nghỉ', await save(star, { p_name: 'retired' }), 'ok');
+  const activate = async (client, id, isActive) =>
+    (await client.from('players').update({ is_active: isActive }).eq('id', id).select('id')).error?.code ?? 'ok';
+  check('adminA · kích hoạt lại người trùng tên', await activate(adminA, a.retired.id, true), '23505');
+  await must(db.from('players').update({ name: `Riêng ${suffix}` }).eq('id', b.mate.id).select());
+  check('star · trùng tên người đội khác', await save(star, { p_name: `Riêng ${suffix}` }), 'ok');
+  check('star · khoảng trắng thừa được bỏ', await save(star, { p_name: '  Ngôi   Sao ' }), 'ok');
+  check('tên đã gọn', (await playerRow(a.star.id)).name, 'Ngôi Sao');
+
+  // Vô hiệu hóa cầu thủ là khóa luôn tài khoản, kể cả phiên đang mở.
+  const seesTeam = (client) => reaches(client.from('players').select('id').eq('team_id', a.id));
+  const isLocked = async (account) => !(await must(db.from('login').select('is_active').eq('id', account.id).single())).is_active;
+  for (const [name, client] of Object.entries({ adminA, superAdmin })) {
+    check(`${name} · vô hiệu hóa star`, await activate(client, a.star.id, false), 'ok');
+    check('star bị khóa tài khoản', await isLocked(a.accounts.star), true);
+    check('star · phiên đang mở', await seesTeam(star), false);
+    check('star · phiên đang mở sửa hồ sơ', await save(star), '403 42501');
+    check('star · phiên đang mở đổi mật khẩu', (await call(star, 'changePassword', { newPassword: PASSWORD })) === 'ok', false);
+    const again = await login(a.accounts.star.username);
+    check('star · đăng nhập lại', await seesTeam(again), false);
+    check('mate không bị ảnh hưởng', await seesTeam(mate), true);
+    check(`${name} · kích hoạt lại star`, await activate(client, a.star.id, true), 'ok');
+    check('star · dùng lại được', await seesTeam(star), true);
+  }
+  check('adminA · sửa cầu thủ của đội', await patch(adminA, a.mate.id, { name: 'mate', jerseyNumber: 5 }), 200);
+}
+
+// ---------------------------------------------------------------
+// 6. Edge Function "accounts".
 // ---------------------------------------------------------------
 async function checkAccountsFunction(clients, a, b) {
   const { anon, star, viewer, adminA, adminB, superAdmin } = clients;
@@ -362,6 +457,7 @@ try {
   await checkAccountsAndTeams(clients, a, b);
   await checkCheckIn(clients, a, b);
   await checkLocks(clients, a);
+  await checkPlayerProfile(clients, a, b);
   await checkAccountsFunction(clients, a, b);
 } catch (err) {
   // Quyền bị hở có thể làm hỏng dữ liệu thử giữa chừng: vẫn in những chỗ sai đã thấy.
