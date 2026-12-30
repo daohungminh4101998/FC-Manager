@@ -3,7 +3,9 @@ import { supabaseClient } from '../apis/common';
 import { invokeFunction } from '../apis/functions';
 import { compressImage, ImageError } from '../utils/image';
 
-const LONGEST_EDGE: Record<ImageBucket, number> = { avatars: 512, 'payment-proofs': 1600 };
+// Avatars show at 64 px at most, and /players loads one per player: larger files leave blank
+// squares while scrolling.
+const LONGEST_EDGE: Record<ImageBucket, number> = { avatars: 256, 'payment-proofs': 1600 };
 
 async function upload(bucket: ImageBucket, teamId: string, file: File): Promise<string> {
   try {
