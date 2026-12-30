@@ -87,7 +87,6 @@ export const ContributionDetailPage: React.FC = () => {
   const handleSubmitPayment = async (values: PaymentFormData) => {
     if (!payingPlayer) return;
     try {
-      // First add transaction
       await contributionService.addTransaction(
         payingPlayer.id,
         values.amount,
@@ -95,9 +94,6 @@ export const ContributionDetailPage: React.FC = () => {
         values.paidAt,
         values.note,
       );
-      // Update player payment amount
-      await contributionService.updatePlayerPayment(payingPlayer.id, values.amount);
-      // Refresh data
       await loadData();
       setPayingPlayer(null);
       addToast("Recorded payment successfully", "success");

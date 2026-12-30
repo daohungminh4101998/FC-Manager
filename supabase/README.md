@@ -165,7 +165,7 @@ Sau file `10`, database tự tính "Đã đóng" và trạng thái của từng 
    ```
    Sau `10`, `dang_luu` sẽ thành `tong_giao_dich`. Ai đã đóng thật mà thiếu giao dịch thì ghi bổ sung vào bảng `contribution_transactions` trước. Giao dịch bị ghi trùng thì xóa trong app sau khi merge.
 3. **Chạy `sql/10_contribution_transaction_edit.sql`.** App cũ vẫn chạy bình thường sau bước này.
-4. **Merge vào `main`.** Không merge trước bước 3: sửa, xóa giao dịch sẽ không tính lại "Đã đóng" và không có nhật ký.
+4. **Merge vào `main`.** Không merge trước bước 3: thu tiền, sửa hay xóa giao dịch sẽ không tính lại "Đã đóng".
 
 Chạy lại `04`, `05` hay `09` thì không phải chạy lại `10`.
 
