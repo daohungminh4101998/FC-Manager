@@ -5,6 +5,7 @@ Các file SQL được chạy tay: mở Supabase > SQL Editor, dán **cả file*
 - `sql/`: chạy theo thứ tự số. `01`, `02` (nhiều đội bóng) đã chạy xong, chỉ còn trong lịch sử git. Không có file `03`.
 - **Không đặt file SQL trong `supabase/migrations/`.** Supabase đang nối với repo này trên GitHub và tự chạy mọi file trong thư mục đó lên production khi có merge vào `main`.
 - `functions/accounts/`: Edge Function đăng ký, đổi và đặt lại mật khẩu, tạo và xóa Admin, xóa vĩnh viễn đội.
+- `functions/images/`: Edge Function tải ảnh lên và xóa ảnh không dùng nữa.
 - `rollback/`: các script quay lại.
 - `config.jsonc`: chỉ để chạy trên máy và deploy function. **Không chạy `supabase config push`**: lệnh đó ghi đè cài đặt của production.
 
@@ -128,7 +129,7 @@ Quay lại: chỉ cần revert code, giữ cột này không ảnh hưởng app 
    - Cầu thủ đã bị vô hiệu hóa không đăng nhập được nữa, kể cả người bị vô hiệu hóa từ trước.
 3. **Merge vào `main`.** Không merge trước bước 2: cầu thủ sẽ không lưu được hồ sơ vì chưa có hàm `update_my_profile`.
 
-**Mỗi lần chạy lại `05` phải chạy lại `08`**, vì `05` thu hồi quyền gọi mọi hàm nó không biết.
+**Mỗi lần chạy lại `05` phải chạy lại `08` và `11`**, vì `05` thu hồi quyền gọi mọi hàm nó không biết.
 
 Quay lại: chỉ cần revert code, giữ các phần này không ảnh hưởng app cũ. Muốn bỏ hẳn thì revert code trước, rồi chạy `rollback/G_remove_player_self_edit.sql`.
 
@@ -177,6 +178,37 @@ select * from private.contribution_transaction_logs order by changed_at desc;
 
 Quay lại: chỉ cần revert code. Muốn bỏ hẳn thì revert code trước, rồi chạy `rollback/I_remove_transaction_edit.sql`.
 
+## Avatar và ảnh chứng minh đóng quỹ
+
+Ảnh nằm trong Supabase Storage: bucket `avatars` công khai (ai có link đều xem được, tên file ngẫu nhiên), bucket `payment-proofs` riêng tư (chỉ người trong đội, bằng phiên đăng nhập). Database chỉ lưu đường dẫn. Không có key hay biến môi trường nào phải đặt.
+
+1. **Xem hạn mức**: Supabase > Organization > Usage. Gói miễn phí có 1 GB, tính chung cho cả organization. Vượt quá lâu thì **cả app** bị lỗi 402, không riêng phần ảnh.
+2. **Sao lưu**: chạy workflow "Supabase Auto Backup".
+3. **Chạy `sql/11_images.sql`.** App cũ vẫn chạy bình thường sau bước này.
+4. **Deploy hai Edge Function**:
+   ```bash
+   npx supabase functions deploy images accounts --project-ref <ref> --no-verify-jwt --use-api
+   ```
+5. **Merge vào `main`.** Merge trước bước 3 hoặc 4 thì app vẫn dùng được, chỉ là lưu kèm ảnh sẽ báo lỗi.
+6. **Thử trên iPhone thật**: chọn ảnh trong thư viện làm avatar. Ảnh HEIC phải được máy tự đổi sang JPG.
+
+**Mỗi lần chạy lại `05`, hoặc nạp lại backup, phải chạy lại `11`.**
+
+Backup hằng ngày **không gồm file ảnh**, chỉ có đường dẫn. Nạp lại backup cũ thì ảnh đã xóa sau ngày đó không còn: avatar về chữ cái đầu, ảnh chứng minh báo "Không tìm thấy ảnh này".
+
+Xem dung lượng đang dùng, và các file không còn ai dùng (bình thường chỉ có vài file, tự mất khi người đã tải chúng tải ảnh khác):
+
+```sql
+select bucket_id, count(*) as so_file, pg_size_pretty(sum((metadata->>'size')::bigint)) as dung_luong
+from storage.objects group by bucket_id;
+
+select * from public.get_unused_images('payment-proofs', '');
+```
+
+Xóa file bằng tay thì dùng Supabase > Storage, không dùng SQL: SQL không xóa được file.
+
+Quay lại: chỉ cần revert code. Muốn bỏ hẳn thì revert code trước, rồi chạy `rollback/J_remove_images.sql`.
+
 ## Quay lại
 
 | Lỗi xảy ra khi | Cách làm |
@@ -184,7 +216,7 @@ Quay lại: chỉ cần revert code. Muốn bỏ hẳn thì revert code trước
 | Đang chạy `04`, `05` hoặc `06` | Không cần làm gì, transaction đã tự hủy |
 | Sau `04`, hoặc sau khi chuyển tài khoản | Không cần làm gì, app cũ không dùng tới các phần này |
 | Đã deploy app mới, chưa chạy `05` | Quay lại code |
-| Sau `05`, có màn hình thiếu dữ liệu hoặc không lưu được | Chạy `D`. Sửa policy trong file `04` (đóng quỹ: file `09`), chạy lại `04`, `05`, `08` rồi `09` là khóa lại |
+| Sau `05`, có màn hình thiếu dữ liệu hoặc không lưu được | Chạy `D`. Sửa policy trong file `04` (đóng quỹ: file `09`), chạy lại `04`, `05`, `08`, `09` rồi `11` là khóa lại |
 | Sau `05`, app mới hỏng nặng | Chạy `E`, rồi quay lại code |
 | Sau `06` | Không về app cũ được. Vẫn dùng được `D`; cuối cùng là nạp lại file backup |
 
@@ -206,6 +238,7 @@ App ngừng hoạt động trong lúc làm. Dùng được cho cả project Supa
 7. Chạy lại `sql/08_player_self_edit.sql`. Luôn bắt buộc, vì bước 5 vừa thu hồi quyền gọi hàm.
 8. Chạy lại `sql/09_contributions_admin_only.sql`. Luôn bắt buộc, vì bước 3 vừa cho mọi thành viên ghi đóng quỹ trở lại.
 9. Chạy lại `sql/10_contribution_transaction_edit.sql`. Bắt buộc khi file backup được tạo trước lúc chạy `10`; chạy thừa cũng không sao.
+10. Chạy lại `sql/11_images.sql`. Luôn bắt buộc, vì quyền xem ảnh không nằm trong backup.
 
 ## Việc thường gặp
 
@@ -215,5 +248,5 @@ App ngừng hoạt động trong lúc làm. Dùng được cho cả project Supa
 | Admin quên mật khẩu | SuperAdmin: trang Quản lý đội > Tài khoản admin |
 | Nghi tài khoản Admin bị chiếm | Khóa trước (có hiệu lực ngay), đặt lại mật khẩu, rồi mở khóa |
 | SuperAdmin quên mật khẩu | `node scripts/migrate-accounts.mjs --reset <tên đăng nhập>` |
-| Sửa Edge Function | Chạy lại lệnh deploy ở bước 4 |
+| Sửa Edge Function | `npx supabase functions deploy images accounts --project-ref <ref> --no-verify-jwt --use-api` |
 | Lộ secret key | Supabase > Project Settings > API Keys: tạo key mới, xóa key cũ. App và Edge Function không phải sửa gì |

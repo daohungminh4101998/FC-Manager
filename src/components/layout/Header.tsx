@@ -6,6 +6,7 @@ import 'dayjs/locale/vi';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTeam } from '../../contexts/TeamContext';
 import { Badge } from '../ui/Badge';
+import { PlayerAvatar } from '../players/PlayerAvatar';
 
 dayjs.locale('vi');
 
@@ -33,9 +34,11 @@ const avatarClass =
 interface HeaderProps {
   onMenuClick: () => void;
   onProfileClick: () => void;
+  /** The logged-in player's avatar, if they have one. */
+  avatarUrl: string | null;
 }
 
-export const Header: React.FC<HeaderProps> = ({ onMenuClick, onProfileClick }) => {
+export const Header: React.FC<HeaderProps> = ({ onMenuClick, onProfileClick, avatarUrl }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, isSuperAdmin, logout } = useAuth();
@@ -117,9 +120,12 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick, onProfileClick }) =
             title="Hồ sơ của tôi"
             className={`${avatarClass} group relative hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 transition-all`}
           >
-            <span className="group-hover:hidden group-focus-visible:hidden">
-              {user.username.charAt(0).toUpperCase()}
-            </span>
+            <PlayerAvatar
+              bare
+              name={user.username}
+              src={avatarUrl}
+              className="w-full h-full rounded-xl group-hover:hidden group-focus-visible:hidden"
+            />
             <Pencil className="w-4 h-4 hidden group-hover:block group-focus-visible:block" />
             {/* Touch screens can't hover, so they always show a small pencil. */}
             <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-md bg-gray-900 border border-white/20 hidden [@media(hover:none)]:flex items-center justify-center">

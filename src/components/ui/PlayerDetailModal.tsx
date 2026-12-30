@@ -4,6 +4,8 @@ import type { Player, Match } from '../../types';
 import dayjs from 'dayjs';
 import 'dayjs/locale/vi';
 import { VenueLink } from './VenueLink';
+import { PlayerAvatar } from '../players/PlayerAvatar';
+import { imageService } from '../../services/imageService';
 import { getMatchTitle } from '../../utils/match';
 
 dayjs.locale('vi');
@@ -68,11 +70,11 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
             <div className="flex items-center gap-3 sm:gap-4 min-w-0">
               {/* Avatar */}
               <div className="relative shrink-0">
-                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-emerald-500/20 to-green-500/10 border border-emerald-500/20 flex items-center justify-center">
-                  <span className="text-xl sm:text-2xl font-black text-emerald-400">
-                    {player.name.charAt(0)}
-                  </span>
-                </div>
+                <PlayerAvatar
+                  name={player.name}
+                  src={imageService.getAvatarUrl(player.avatarPath)}
+                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl text-xl sm:text-2xl"
+                />
                 <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-md bg-gray-900 border border-white/10 flex items-center justify-center">
                   <span className="text-[9px] font-bold text-white/60">
                     #{player.jerseyNumber}

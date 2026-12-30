@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import type { Player, PlayerFormData, Position } from '../../types';
+import type { ImageChange, Player, PlayerFormData, Position } from '../../types';
+import { imageService } from '../../services/imageService';
 import { useToast } from '../../contexts/ToastContext';
 import { Button } from '../ui/Button';
 import { Input, Select } from '../ui/FormControls';
+import { ImagePicker } from '../ui/ImagePicker';
 import { Modal } from '../ui/Modal';
+import { PlayerAvatar } from './PlayerAvatar';
 
 const POSITIONS: { value: Position; label: string }[] = [
   { value: 'GK', label: 'Thủ môn (GK)' },
@@ -19,7 +22,7 @@ interface PlayerFormModalProps {
   /** Leave out to start with an empty form. */
   player?: Player;
   /** Saves and closes the form. If it throws, the form stays open and shows the message. */
-  onSave: (data: PlayerFormData) => Promise<void>;
+  onSave: (data: PlayerFormData, avatar: ImageChange) => Promise<void>;
   onClose: () => void;
 }
 
@@ -27,9 +30,11 @@ interface PlayerFormModalProps {
 export const PlayerFormModal: React.FC<PlayerFormModalProps> = ({ title, submitLabel, player, onSave, onClose }) => {
   const { addToast } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [avatar, setAvatar] = useState<ImageChange>(undefined);
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors },
   } = useForm<PlayerFormData>({
     defaultValues: {
@@ -43,7 +48,7 @@ export const PlayerFormModal: React.FC<PlayerFormModalProps> = ({ title, submitL
   const onSubmit = async (data: PlayerFormData) => {
     setIsSubmitting(true);
     try {
-      await onSave({ ...data, jerseyNumber: Number(data.jerseyNumber) });
+      await onSave({ ...data, jerseyNumber: Number(data.jerseyNumber) }, avatar);
     } catch (err) {
       addToast(err instanceof Error ? err.message : 'Có lỗi xảy ra!', 'error');
     } finally {
@@ -51,9 +56,25 @@ export const PlayerFormModal: React.FC<PlayerFormModalProps> = ({ title, submitL
     }
   };
 
+  // Closing while saving would look like a cancel, but the changes are already on their way.
+  const handleClose = () => {
+    if (!isSubmitting) onClose();
+  };
+
   return (
-    <Modal isOpen onClose={onClose} title={title}>
+    <Modal isOpen onClose={handleClose} title={title}>
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <ImagePicker
+          label="Ảnh đại diện"
+          value={avatar}
+          onChange={setAvatar}
+          hasSaved={!!player?.avatarPath}
+          savedUrl={imageService.getAvatarUrl(player?.avatarPath)}
+          renderPreview={(url) => (
+            <PlayerAvatar name={watch('name') || '?'} src={url} className="w-16 h-16 rounded-2xl text-2xl" />
+          )}
+          disabled={isSubmitting}
+        />
         <Input
           label="Họ tên"
           required
@@ -88,7 +109,7 @@ export const PlayerFormModal: React.FC<PlayerFormModalProps> = ({ title, submitL
           {...register('phone')}
         />
         <div className="flex gap-3 justify-end pt-2">
-          <Button variant="secondary" type="button" onClick={onClose}>
+          <Button variant="secondary" type="button" onClick={handleClose} disabled={isSubmitting}>
             Hủy
           </Button>
           <Button type="submit" isLoading={isSubmitting}>

@@ -1,5 +1,6 @@
 import type { Contribution, ContributionFormData, ContributionPlayer, ContributionTransaction, PaymentFormData, PaymentMethod, ContributionPaymentStatus } from '../types';
 import { supabaseClient } from '../apis/common';
+import { imageService } from './imageService';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const mapTransactionRow = (row: any): ContributionTransaction => ({
@@ -9,6 +10,7 @@ const mapTransactionRow = (row: any): ContributionTransaction => ({
   paidAt: row.paid_at,
   method: row.method as PaymentMethod,
   note: row.note ?? null,
+  proofPath: row.proof_path ?? null,
   createdAt: row.created_at,
 });
 
@@ -197,12 +199,14 @@ export const contributionService = {
   // The player's amount_paid and status are never written from here: on every insert, update or
   // delete of a transaction the database recomputes them
   // (supabase/sql/10_contribution_transaction_edit.sql).
+  // proofPath, here and in updateTransaction, comes from imageService.save.
   addTransaction: async (
     contributionPlayerId: string,
     amount: number,
     method: PaymentMethod,
     paidAt: string,
-    note?: string | null
+    note?: string | null,
+    proofPath?: string | null
   ): Promise<ContributionTransaction> => {
     const now = new Date().toISOString();
     const { data: transaction, error } = await supabaseClient
@@ -214,6 +218,7 @@ export const contributionService = {
           method,
           paid_at: paidAt,
           note: note ?? null,
+          ...(proofPath && { proof_path: proofPath }),
           created_at: now,
         },
       ])
@@ -225,7 +230,7 @@ export const contributionService = {
 
   // Both return false when the transaction no longer exists, e.g. another admin just deleted it.
   // The database logs who changed what.
-  updateTransaction: async (id: string, data: PaymentFormData): Promise<boolean> => {
+  updateTransaction: async (id: string, data: PaymentFormData, proofPath?: string | null): Promise<boolean> => {
     const { data: updated, error } = await supabaseClient
       .from('contribution_transactions')
       .update({
@@ -233,6 +238,7 @@ export const contributionService = {
         method: data.method,
         paid_at: data.paidAt,
         note: data.note.trim() || null,
+        proof_path: proofPath,
       })
       .eq('id', id)
       .select('id');
@@ -246,9 +252,10 @@ export const contributionService = {
       .from('contribution_transactions')
       .delete()
       .eq('id', id)
-      .select('id');
+      .select();
 
     if (error) throw error;
+    await imageService.cleanup('payment-proofs', ...deleted.map((row) => row.proof_path));
     return deleted.length > 0;
   },
 
