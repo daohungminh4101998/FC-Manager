@@ -1,7 +1,7 @@
 -- C1 — Chuẩn bị trước khi nạp lại một file backup. Xem supabase/README.md.
 --
 -- Gỡ những thứ khiến file backup không nạp được. Không xóa bản sao lưu nào, nhưng app
--- ngừng hoạt động từ lúc này cho tới khi nạp xong backup và chạy lại file 04, 05, 07, 08.
+-- ngừng hoạt động từ lúc này cho tới khi nạp xong backup và chạy lại file 04, 05, 07 tới 10.
 
 begin;
 

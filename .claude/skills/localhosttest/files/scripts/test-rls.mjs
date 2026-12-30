@@ -6,7 +6,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { usernameToEmail } from '../supabase/functions/_shared/usernameEmail.ts';
-import { getLocalSupabase } from './local-db.mjs';
+import { getLocalSupabase, sql } from './local-db.mjs';
 
 const local = getLocalSupabase();
 if (!local) {
@@ -112,8 +112,6 @@ async function call(client, action, payload = {}) {
 // ---------------------------------------------------------------
 // 1. Bảng quyền: từng vai trò × từng bảng × từng đội × xem/thêm/sửa/xóa.
 // ---------------------------------------------------------------
-const MEMBER_WRITES = new Set(['contributions', 'contribution_players', 'contribution_transactions']);
-
 // Với mỗi bảng: điều kiện để tìm dòng của một đội, dòng mới để thêm, và cột để sửa.
 const TABLES = {
   players: (t) => ({ where: ['team_id', t.id], row: { name: 'x', jerseyNumber: 9, position: 'GK', team_id: t.id }, set: { phone: '0' } }),
@@ -135,7 +133,7 @@ async function checkMatrix(roles, teams) {
       for (const { name, client, canView, canManage } of roles) {
         const label = `${name} · ${table} · đội ${team === teams[0] ? 'A' : 'B'}`;
         const view = canView(team);
-        const write = canManage(team) || (view && MEMBER_WRITES.has(table));
+        const write = canManage(team);
         check(`${label} · xem`, await reaches(client.from(table).select('id').eq(...where)), view);
         check(`${label} · sửa`, await reaches(client.from(table).update(set).eq(...where).select('id')), write);
 
@@ -188,7 +186,7 @@ async function checkAccountsAndTeams({ anon, star, viewer, adminA, adminB, super
 
   // Không ai chuyển được dữ liệu sang đội khác.
   check('adminA · chuyển cầu thủ sang đội B', await reaches(adminA.from('players').update({ team_id: b.id }).eq('id', a.free.id).select('id')), false);
-  check('star · chuyển quỹ sang đội B', await reaches(star.from('contributions').update({ team_id: b.id }).eq('id', a.contribution.id).select('id')), false);
+  check('adminA · chuyển quỹ sang đội B', await reaches(adminA.from('contributions').update({ team_id: b.id }).eq('id', a.contribution.id).select('id')), false);
 
   // Hàm trong database.
   for (const [name, client] of Object.entries({ ...others, adminB, superAdmin })) {
@@ -353,7 +351,57 @@ async function checkPlayerProfile({ anon, star, mate, viewer, adminA, superAdmin
 }
 
 // ---------------------------------------------------------------
-// 6. Edge Function "accounts".
+// 6. Sửa, xóa giao dịch quỹ: ai được làm, "Đã đóng" được tính lại, và có nhật ký.
+// ---------------------------------------------------------------
+async function checkTransactions({ anon, star, viewer, adminA, adminB, superAdmin }, a) {
+  const table = 'contribution_transactions';
+  const row = { contribution_id: a.due.id, method: 'cash', paid_at: '2026-01-01' };
+  const money = async () => {
+    const { amount_paid, status } = await must(db.from('contribution_players').select('amount_paid, status').eq('id', a.due.id).single());
+    return `${amount_paid} ${status}`;
+  };
+  const logs = () =>
+    sql(`select action || ' ' || (old_data->>'amount') || ' ' || coalesce(new_data->>'amount', '-') || ' ' || changed_by_name || ' ' || player_name
+         from private.contribution_transaction_logs where team_id = '${a.id}' order by changed_at desc limit 1`);
+  const answer = async (query) => {
+    const { data, error, status } = await query;
+    return error ? `${status} ${error.code}` : data.length;
+  };
+
+  const { name: playerName } = await must(db.from('players').select('name').eq('id', a.star.id).single());
+  await must(db.from(table).delete().eq('contribution_id', a.due.id).select());
+  await must(db.from('contribution_players').update({ amount_due: 100 }).eq('id', a.due.id).select());
+  check('xóa hết giao dịch', await money(), '0 unpaid');
+
+  const { id } = await must(adminA.from(table).insert({ ...row, amount: 40 }).select('id').single());
+  check('adminA · thu 40', await money(), '40 partial');
+  // App bản cũ tự cộng thêm sau khi ghi giao dịch.
+  await must(adminA.from('contribution_players').update({ amount_paid: 80, status: 'partial' }).eq('id', a.due.id).select());
+  check('app cũ cộng thêm không làm gấp đôi', await money(), '40 partial');
+
+  for (const [name, client, expected] of [
+    ['anon', anon, '401 42501'], ['star', star, '403 42501'], ['viewer', viewer, '403 42501'], ['adminB', adminB, 0],
+  ]) {
+    check(`${name} · sửa giao dịch đội A`, await answer(client.from(table).update({ amount: 1 }).eq('id', id).select('id')), expected);
+    check(`${name} · xóa giao dịch đội A`, await answer(client.from(table).delete().eq('id', id).select('id')), expected);
+  }
+  check('bị từ chối thì số liệu giữ nguyên', await money(), '40 partial');
+
+  check('adminA · sửa thành 100', await answer(adminA.from(table).update({ amount: 100 }).eq('id', id).select('id')), 1);
+  check('sửa xong tính lại', await money(), '100 paid');
+  check('nhật ký sửa', logs(), `update 40 100 ${a.accounts.admin.username} ${playerName}`);
+  check('superAdmin · xóa', await answer(superAdmin.from(table).delete().eq('id', id).select('id')), 1);
+  check('xóa xong tính lại', await money(), '0 unpaid');
+  check('nhật ký xóa', logs(), `delete 100 - ${superAccount.username} ${playerName}`);
+  check('adminA · xóa giao dịch không còn', await answer(adminA.from(table).delete().eq('id', id).select('id')), 0);
+
+  for (const [name, client] of Object.entries({ anon, star, adminA, superAdmin })) {
+    check(`${name} · đọc nhật ký qua API`, !(await client.schema('private').from('contribution_transaction_logs').select('id')).error, false);
+  }
+}
+
+// ---------------------------------------------------------------
+// 7. Edge Function "accounts".
 // ---------------------------------------------------------------
 async function checkAccountsFunction(clients, a, b) {
   const { anon, star, viewer, adminA, adminB, superAdmin } = clients;
@@ -421,6 +469,7 @@ async function checkAccountsFunction(clients, a, b) {
   // Xóa vĩnh viễn đội
   check('superAdmin · xóa đội B', await call(superAdmin, 'deleteTeam', { teamId: b.id }), 'ok');
   check('dữ liệu đội B đã xóa', (await must(db.from('players').select('id').eq('team_id', b.id))).length, 0);
+  check('nhật ký quỹ đội B đã xóa', sql(`select count(*) from private.contribution_transaction_logs where team_id = '${b.id}'`), '0');
   check('tài khoản đội B đã xóa', (await login(b.accounts.admin.username)) === null, true);
 }
 
@@ -458,6 +507,7 @@ try {
   await checkCheckIn(clients, a, b);
   await checkLocks(clients, a);
   await checkPlayerProfile(clients, a, b);
+  await checkTransactions(clients, a);
   await checkAccountsFunction(clients, a, b);
 } catch (err) {
   // Quyền bị hở có thể làm hỏng dữ liệu thử giữa chừng: vẫn in những chỗ sai đã thấy.

@@ -1,33 +1,45 @@
-import { useParams, useNavigate } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { Link, useParams, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Square, SquareCheck } from "lucide-react";
 import { contributionService } from "../services/contributionService";
+import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Modal } from "../components/ui/Modal";
-import { Input } from "../components/ui/FormControls";
-import { Select } from "../components/ui/FormControls";
+import { Input, MoneyInput } from "../components/ui/FormControls";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import { PaymentFormModal } from "../components/contributions/PaymentFormModal";
+import { TransactionHistoryModal } from "../components/contributions/TransactionHistoryModal";
 import dayjs from "dayjs";
+import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
 import { useTeamId } from "../contexts/TeamContext";
-import type { Contribution, ContributionPlayer } from "../types";
+import { formatMoney, validateContribution } from "../utils/contribution";
+import type { ContributionFormErrors } from "../utils/contribution";
+import type { Contribution, ContributionPaymentStatus, ContributionPlayer, PaymentFormData } from "../types";
+
+const statusBadge: Record<ContributionPaymentStatus, { label: string; variant: "emerald" | "amber" | "gray" | "red" }> = {
+  paid: { label: "Đã đóng", variant: "emerald" },
+  partial: { label: "Đóng một phần", variant: "amber" },
+  exempt: { label: "Miễn giảm", variant: "gray" },
+  unpaid: { label: "Chưa đóng", variant: "red" },
+};
+
+const getRemaining = (p: ContributionPlayer) => Math.max(p.amountDue - p.amountPaid, 0);
 
 export const ContributionDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { addToast } = useToast();
+  const { isAdmin } = useAuth();
   const teamId = useTeamId();
 
   const [contribution, setContribution] = useState<Contribution | null>(null);
   const [players, setPlayers] = useState<ContributionPlayer[]>([]);
   const [loading, setLoading] = useState(true);
-  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
-  const [selectedPlayerId, setSelectedPlayerId] = useState<string>("");
-  const [paymentForm, setPaymentForm] = useState({
-    amount: 0,
-    method: "cash" as "cash" | "bank_transfer" | "other",
-    paidAt: dayjs().format("YYYY-MM-DD"),
-    note: "",
-  });
+  const [payingPlayer, setPayingPlayer] = useState<ContributionPlayer | null>(null);
+  // Players whose "Đã thu" is being saved. A set, so ticking several in a row doesn't have to wait.
+  const [settlingIds, setSettlingIds] = useState<ReadonlySet<string>>(new Set());
+  const lastLoad = useRef(0);
 
   // Edit contribution state
   const [editingContribution, setEditingContribution] = useState<Contribution | null>(null);
@@ -39,91 +51,79 @@ export const ContributionDetailPage: React.FC = () => {
     description: '',
   });
   const [editIsSubmitting, setEditIsSubmitting] = useState(false);
+  const [editErrors, setEditErrors] = useState<ContributionFormErrors>({});
 
   // Delete contribution state
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 
-  // History modal state
-  const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
-  const [historyData, setHistoryData] = useState<Array<{
-    id: string;
-    amount: number;
-    paidAt: string;
-    method: "cash" | "bank_transfer" | "other";
-    note: string | null;
-    playerName: string;
-  }>>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
+  // Whose history is open: one player, or the whole contribution when player is null.
+  const [history, setHistory] = useState<{ player: ContributionPlayer | null } | null>(null);
 
   useEffect(() => {
+    setLoading(true);
     loadData();
   }, [id]);
 
+  // Refreshes in place after a change, so the list keeps its scroll position.
   const loadData = async () => {
-    setLoading(true);
+    // Several payments can be saving at once: only the newest load has all of them.
+    const load = ++lastLoad.current;
     try {
       const [contribRes, playersRes] = await Promise.all([
         contributionService.getById(id ?? "", teamId),
         contributionService.getPlayers(id ?? ""),
       ]);
+      if (load !== lastLoad.current) return;
       setContribution(contribRes ?? null);
       setPlayers(playersRes);
     } catch (err) {
       console.error("Failed to load contribution data", err);
       addToast("Failed to load contribution data", "error");
     } finally {
-      setLoading(false);
+      if (load === lastLoad.current) setLoading(false);
     }
   };
 
-  const handleOpenPayment = (playerId: string) => {
-    setSelectedPlayerId(playerId);
-    // reset form
-    setPaymentForm({
-      amount: 0,
-      method: "cash",
-      paidAt: dayjs().format("YYYY-MM-DD"),
-      note: "",
-    });
-    setPaymentModalOpen(true);
-  };
-
-  const handlePaymentChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
-  ) => {
-    const { name, value, type } = e.target;
-    setPaymentForm((prev) => ({
-      ...prev,
-      [name]:
-        type === "checkbox" ? (e.target as HTMLInputElement).checked : value,
-    }));
-  };
-
-  const handleSubmitPayment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedPlayerId) return;
+  const handleSubmitPayment = async (values: PaymentFormData) => {
+    if (!payingPlayer) return;
     try {
       // First add transaction
       await contributionService.addTransaction(
-        selectedPlayerId,
-        Number(paymentForm.amount),
-        paymentForm.method,
-        paymentForm.paidAt,
-        paymentForm.note ?? null,
+        payingPlayer.id,
+        values.amount,
+        values.method,
+        values.paidAt,
+        values.note,
       );
       // Update player payment amount
-      await contributionService.updatePlayerPayment(
-        selectedPlayerId,
-        Number(paymentForm.amount),
-      );
+      await contributionService.updatePlayerPayment(payingPlayer.id, values.amount);
       // Refresh data
       await loadData();
-      setPaymentModalOpen(false);
+      setPayingPlayer(null);
       addToast("Recorded payment successfully", "success");
     } catch (err) {
       console.error("Payment failed", err);
       addToast("Failed to record payment", "error");
     }
+  };
+
+  const handleSettle = async (p: ContributionPlayer) => {
+    const name = p.players?.name ?? "Cầu thủ";
+    setSettlingIds((prev) => new Set(prev).add(p.id));
+    try {
+      const amount = await contributionService.payRemaining(p.id, "bank_transfer", dayjs().format("YYYY-MM-DD"));
+      if (amount > 0) addToast(`Đã thu ${formatMoney(amount)} của ${name}`, "success");
+      else addToast(`${name} đã đóng đủ từ trước`, "info");
+    } catch (err) {
+      console.error("Failed to settle payment", err);
+      addToast(`Không ghi nhận được khoản thu của ${name}`, "error");
+    }
+    await loadData();
+    setSettlingIds((prev) => {
+      const next = new Set(prev);
+      next.delete(p.id);
+      return next;
+    });
   };
 
   // Edit contribution functions
@@ -136,14 +136,18 @@ export const ContributionDetailPage: React.FC = () => {
       due_date: contribution.due_date,
       description: contribution.description ?? '',
     });
+    setEditErrors({});
     setIsEditModalOpen(true);
   };
 
   const handleEditSubmit = async () => {
+    const formErrors = validateContribution(editFormData);
+    setEditErrors(formErrors);
+    if (Object.keys(formErrors).length > 0) return;
     setEditIsSubmitting(true);
     try {
       await contributionService.update(contribution!.id, {
-        name: editFormData.name as string,
+        name: (editFormData.name as string).trim(),
         default_amount: Number(editFormData.default_amount),
         due_date: editFormData.due_date as string,
         description: editFormData.description ?? undefined,
@@ -168,259 +172,223 @@ export const ContributionDetailPage: React.FC = () => {
       navigate(-1); // Go back to contributions list
     } catch (err) {
       console.error('Failed to delete contribution:', err);
-      addToast('Không thể xóa đợt thu', 'error');
+      // The service explains the usual reason: payments were already recorded.
+      addToast(err instanceof Error ? err.message : 'Không thể xóa đợt thu', 'error');
     } finally {
       setDeleteTarget(null);
     }
   };
 
-  // History functions
-  const openHistory = async () => {
-    if (!contribution) return;
-    setHistoryLoading(true);
-    try {
-      const transactions = await contributionService.getTransactionsByContributionId(contribution.id);
-      // Map transactions to include player name
-      const historyWithPlayer = transactions.map(t => {
-        const player = players.find(p => p.id === t.contributionPlayerId)?.players;
-        return {
-          id: t.id,
-          amount: t.amount,
-          paidAt: t.paidAt,
-          method: t.method,
-          note: t.note ?? null,
-          playerName: player ? player.name : 'Unknown',
-        };
-      });
-      setHistoryData(historyWithPlayer);
-    } catch (err) {
-      console.error('Failed to load transaction history:', err);
-      addToast('Không thể tải lịch sử giao dịch', 'error');
-    } finally {
-      setHistoryLoading(false);
-    }
-    setIsHistoryModalOpen(true);
-  };
-
-  const closeHistory = () => {
-    setIsHistoryModalOpen(false);
-    setHistoryData([]);
-  };
-
   if (loading) {
-    return <div className="p-6">Loading...</div>;
+    return <p className="text-center py-8 text-white/50">Đang tải...</p>;
   }
 
   if (!contribution) {
     return (
-      <div className="p-6">
-        <p className="text-red-400">Contribution not found.</p>
-        <Button onClick={() => navigate(-1)} variant="outline">
+      <div className="space-y-4">
+        <p className="text-red-400">Không tìm thấy đợt thu.</p>
+        <Button onClick={() => navigate(-1)} variant="secondary">
           Quay lại
         </Button>
       </div>
     );
   }
 
+  const totalDue = contribution.default_amount * players.length;
+  const totalPaid = players.reduce((sum, p) => sum + (p.amountPaid ?? 0), 0);
+
+  const renderActions = (p: ContributionPlayer) => {
+    const isSettled = getRemaining(p) === 0;
+    const Checkbox = isSettled ? SquareCheck : Square;
+    return (
+      <>
+        {isAdmin && (
+          <>
+            <Button
+              variant={isSettled ? "primary" : "secondary"}
+              size="sm"
+              className="flex-1 xl:flex-none whitespace-nowrap"
+              title="Đóng đủ số còn thiếu bằng chuyển khoản, ngày hôm nay"
+              leftIcon={<Checkbox className="w-4 h-4 shrink-0" />}
+              isLoading={settlingIds.has(p.id)}
+              disabled={isSettled || p.status === "exempt"}
+              onClick={() => handleSettle(p)}
+            >
+              Đã thu
+            </Button>
+            <Button
+              size="sm"
+              className="flex-1 xl:flex-none whitespace-nowrap"
+              disabled={settlingIds.has(p.id)}
+              onClick={() => setPayingPlayer(p)}
+            >
+              Thu tiền
+            </Button>
+          </>
+        )}
+        <Button
+          variant="secondary"
+          size="sm"
+          className="flex-1 xl:flex-none whitespace-nowrap"
+          onClick={() => setHistory({ player: p })}
+        >
+          Lịch sử
+        </Button>
+      </>
+    );
+  };
+
   return (
-    <div className="p-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-6">
-        <h1 className="text-2xl font-bold text-white">{contribution.name}</h1>
-        <div className="flex space-x-3 mt-4 sm:mt-0">
-          <Button
-            variant="outline"
-            onClick={openEditContribution}
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <Link
+            to="/contributions"
+            title="Quay lại danh sách đợt thu"
+            aria-label="Quay lại danh sách đợt thu"
+            className="w-10 h-10 shrink-0 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-white/60 hover:text-white hover:bg-white/10 transition-all"
           >
-            Chỉnh sửa
-          </Button>
-          <Button
-            onClick={() => setDeleteTarget(contribution.id)}
-            variant="outline"
-          >
-            Xóa
-          </Button>
-          <Button
-            onClick={openHistory}
-            variant="outline"
-          >
+            <ArrowLeft className="w-5 h-5" />
+          </Link>
+          <h1 className="text-xl sm:text-2xl font-bold text-white break-words min-w-0">{contribution.name}</h1>
+        </div>
+        <div className="flex gap-2 shrink-0">
+          {isAdmin && (
+            <>
+              <Button variant="secondary" className="flex-1 sm:flex-none whitespace-nowrap" onClick={openEditContribution}>
+                Chỉnh sửa
+              </Button>
+              <Button variant="danger" className="flex-1 sm:flex-none whitespace-nowrap" onClick={() => setDeleteTarget(contribution.id)}>
+                Xóa
+              </Button>
+            </>
+          )}
+          <Button variant="secondary" className="flex-1 sm:flex-none whitespace-nowrap" onClick={() => setHistory({ player: null })}>
             Lịch sử
           </Button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-        <div className="bg-gray-800 rounded-xl p-4">
-          <h2 className="text-sm font-medium text-white/40">Tổng cần thu</h2>
-          <p className="mt-2 text-2xl font-bold text-white">
-            {contribution.default_amount.toLocaleString()} vnđ
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
+        <div className="col-span-2 md:col-span-1 bg-gray-900/60 border border-white/10 rounded-2xl p-3 sm:p-4">
+          <h2 className="text-xs sm:text-sm font-medium text-white/40">Tổng cần thu ({players.length} người)</h2>
+          <p className="mt-1 sm:mt-2 text-lg sm:text-xl xl:text-2xl font-bold text-white">
+            <span className="text-sm font-medium text-white/40">Tổng:</span> {formatMoney(totalDue)}
+          </p>
+          <p className="mt-1 text-sm text-white">
+            <span className="text-white/40">Mỗi người:</span> {formatMoney(contribution.default_amount)}
           </p>
         </div>
-        <div className="bg-gray-800 rounded-xl p-4">
-          <h2 className="text-sm font-medium text-white/40">Tổng đã thu</h2>
-          <p className="mt-2 text-2xl font-bold text-emerald-400">
-            {players
-              .reduce((sum, p) => sum + (p.amountPaid ?? 0), 0)
-              .toLocaleString()} vnđ
+        <div className="bg-gray-900/60 border border-white/10 rounded-2xl p-3 sm:p-4">
+          <h2 className="text-xs sm:text-sm font-medium text-white/40">Tổng đã thu</h2>
+          <p className="mt-1 sm:mt-2 text-lg sm:text-xl xl:text-2xl font-bold text-emerald-400">
+            {formatMoney(totalPaid)}
           </p>
         </div>
-        <div className="bg-gray-800 rounded-xl p-4">
-          <h2 className="text-sm font-medium text-white/40">Tổng còn thiếu</h2>
-          <p className="mt-2 text-2xl font-bold text-red-400">
-            {(
-              contribution.default_amount * (players.length ?? 0) -
-              players.reduce((sum, p) => sum + (p.amountPaid ?? 0), 0)
-            ).toLocaleString()} vnđ
+        <div className="bg-gray-900/60 border border-white/10 rounded-2xl p-3 sm:p-4">
+          <h2 className="text-xs sm:text-sm font-medium text-white/40">Tổng còn thiếu</h2>
+          <p className="mt-1 sm:mt-2 text-lg sm:text-xl xl:text-2xl font-bold text-red-400">
+            {formatMoney(totalDue - totalPaid)}
           </p>
         </div>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse border border-gray-700">
-          <thead>
-            <tr className="bg-gray-800">
-              <th className="px-6 py-3 text-left text-sm font-medium text-white/40">
-                Tên cầu thủ
-              </th>
-              <th className="px-6 py-3 text-left text-sm font-medium text-white/40">
-                Số tiền phải đóng
-              </th>
-              <th className="px-6 py-3 text-left text-sm font-medium text-white/40">
-                Đã đóng
-              </th>
-              <th className="px-6 py-3 text-left text-sm font-medium text-white/40">
-                Còn thiếu
-              </th>
-              <th className="px-6 py-3 text-left text-sm font-medium text-white/40">
-                Trạng thái
-              </th>
-              <th className="px-6 py-3 text-left text-sm font-medium text-white/40">
-                Thao tác
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-700">
-            {players.map((p) => (
-              <tr key={p.id} className="hover:bg-gray-700/50">
-                <td className="px-6 py-4 text-white">
-                  {p.players?.name ?? "Unknown"}
-                </td>
-                <td className="px-6 py-4 text-white">
-                  {p.amountDue.toLocaleString()} vnđ
-                </td>
-                <td className="px-6 py-4 text-white">
-                  {p.amountPaid.toLocaleString()} vnđ
-                </td>
-                <td className="px-6 py-4 text-white">
-                  {p.amountDue - p.amountPaid >= 0
-                    ? (p.amountDue - p.amountPaid).toLocaleString()
-                    : "0"} vnđ
-                </td>
-                <td className="px-6 py-4">
-                  <span
-                    className={`px-2 py-1 text-xs rounded-full ${
-                      p.status === "paid"
-                        ? "bg-green-500/20 text-green-400"
-                        : p.status === "partial"
-                          ? "bg-yellow-500/20 text-yellow-400"
-                          : p.status === "exempt"
-                            ? "bg-gray-500/20 text-gray-400"
-                            : "bg-red-500/20 text-red-400"
-                    }`}
-                  >
-                    {p.status === "paid"
-                      ? "Đã đóng"
-                      : p.status === "partial"
-                        ? "Đóng một phần"
-                        : p.status === "exempt"
-                          ? "Miễn giảm"
-                          : "Chưa đóng"}
-                  </span>
-                </td>
-                <td className="px-6 py-4 text-right space-x-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleOpenPayment(p.id)}
-                  >
-                    Thu tiền
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      // TODO: show transaction history modal
-                    }}
-                  >
-                    Lịch sử
-                  </Button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Payment Modal */}
-      <Modal
-        isOpen={paymentModalOpen}
-        onClose={() => setPaymentModalOpen(false)}
-        title="Thu tiền"
-        size="md"
-      >
-        <form onSubmit={handleSubmitPayment} className="space-y-4">
-          <Input
-            label="Số tiền (vnđ)"
-            name="amount"
-            type="number"
-            value={paymentForm.amount}
-            onChange={handlePaymentChange}
-            required
-            min="0"
-          />
-          <Select
-            label="Hình thức thanh toán"
-            name="method"
-            value={paymentForm.method}
-            onChange={handlePaymentChange}
-            required
-            options={[
-              { value: "cash", label: "Tiền mặt" },
-              { value: "bank_transfer", label: "Chuyển khoản" },
-              { value: "other", label: "Khác" },
-            ]}
-          />
-          <Input
-            label="Ngày thu (yyyy-mm-dd)"
-            name="paidAt"
-            type="date"
-            value={paymentForm.paidAt}
-            onChange={handlePaymentChange}
-            required
-          />
-          <Input
-            label="Ghi chú (tùy chọn)"
-            name="note"
-            type="text"
-            value={paymentForm.note}
-            onChange={handlePaymentChange}
-          />
-          <div className="flex justify-end">
-            <Button
-              onClick={() => setPaymentModalOpen(false)}
-              variant="outline"
-            >
-              Hủy
-            </Button>
-            <Button
-              onClick={handleSubmitPayment}
-              variant="primary"
-              loading={false}
-            >
-              Xác nhận
-            </Button>
+      {/* Player list — cards below xl, where six columns and three buttons don't fit beside the sidebar */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 xl:hidden">
+        {players.map((p) => (
+          <div key={p.id} className="bg-gray-900/60 border border-white/10 rounded-2xl p-4">
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-medium text-white truncate">{p.players?.name ?? "Unknown"}</span>
+              <span className="shrink-0">
+                <Badge variant={statusBadge[p.status].variant}>{statusBadge[p.status].label}</Badge>
+              </span>
+            </div>
+            <dl className="grid grid-cols-3 gap-2 mt-3 text-[13px] xs:text-sm">
+              <div>
+                <dt className="text-xs text-white/40">Phải đóng</dt>
+                <dd className="mt-0.5 text-white">{formatMoney(p.amountDue)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-white/40">Đã đóng</dt>
+                <dd className="mt-0.5 text-white">{formatMoney(p.amountPaid)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-white/40">Còn thiếu</dt>
+                <dd className="mt-0.5 text-white">{formatMoney(getRemaining(p))}</dd>
+              </div>
+            </dl>
+            <div className="flex gap-1.5 xs:gap-2 mt-3">{renderActions(p)}</div>
           </div>
-        </form>
-      </Modal>
+        ))}
+      </div>
+
+      <div className="hidden xl:block bg-gray-900/60 border border-white/10 rounded-2xl overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-white/5 whitespace-nowrap">
+                <th className="px-5 py-3.5 text-left text-xs font-medium text-white/40 uppercase tracking-wider">
+                  Cầu thủ
+                </th>
+                <th className="px-5 py-3.5 text-left text-xs font-medium text-white/40 uppercase tracking-wider">
+                  Phải đóng
+                </th>
+                <th className="px-5 py-3.5 text-left text-xs font-medium text-white/40 uppercase tracking-wider">
+                  Đã đóng
+                </th>
+                <th className="px-5 py-3.5 text-left text-xs font-medium text-white/40 uppercase tracking-wider">
+                  Còn thiếu
+                </th>
+                <th className="px-5 py-3.5 text-left text-xs font-medium text-white/40 uppercase tracking-wider">
+                  Trạng thái
+                </th>
+                <th className="px-5 py-3.5 text-right text-xs font-medium text-white/40 uppercase tracking-wider">
+                  Thao tác
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/5">
+              {players.map((p) => (
+                <tr key={p.id} className="hover:bg-white/3 transition-colors">
+                  <td className="px-5 py-3.5 font-medium text-white">
+                    {p.players?.name ?? "Unknown"}
+                  </td>
+                  <td className="px-5 py-3.5 text-white/80 whitespace-nowrap">
+                    {formatMoney(p.amountDue)}
+                  </td>
+                  <td className="px-5 py-3.5 text-white/80 whitespace-nowrap">
+                    {formatMoney(p.amountPaid)}
+                  </td>
+                  <td className="px-5 py-3.5 text-white/80 whitespace-nowrap">
+                    {formatMoney(getRemaining(p))}
+                  </td>
+                  <td className="px-5 py-3.5 whitespace-nowrap">
+                    <Badge variant={statusBadge[p.status].variant}>{statusBadge[p.status].label}</Badge>
+                  </td>
+                  <td className="px-5 py-3.5">
+                    <div className="flex justify-end gap-2">{renderActions(p)}</div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {payingPlayer && (
+        <PaymentFormModal
+          title="Thu tiền"
+          submitLabel="Xác nhận"
+          initialValues={{
+            amount: getRemaining(payingPlayer),
+            method: "cash",
+            paidAt: dayjs().format("YYYY-MM-DD"),
+            note: "",
+          }}
+          onSubmit={handleSubmitPayment}
+          onClose={() => setPayingPlayer(null)}
+        />
+      )}
 
       {/* Edit Contribution Modal */}
       <Modal
@@ -432,22 +400,32 @@ export const ContributionDetailPage: React.FC = () => {
           <Input
             label="Tên đợt thu"
             value={editFormData.name ?? ''}
-            onChange={(e) => setEditFormData({ ...editFormData, name: e.target.value })}
+            onChange={(e) => {
+              setEditErrors({ ...editErrors, name: undefined });
+              setEditFormData({ ...editFormData, name: e.target.value });
+            }}
+            error={editErrors.name}
             required
           />
-          <Input
+          <MoneyInput
             label="Số tiền mặc định (vnđ)"
-            type="number"
             value={editFormData.default_amount ?? 0}
-            onChange={(e) => setEditFormData({ ...editFormData, default_amount: Number(e.target.value) })}
+            onValueChange={(default_amount) => {
+              setEditErrors({ ...editErrors, default_amount: undefined });
+              setEditFormData({ ...editFormData, default_amount });
+            }}
+            error={editErrors.default_amount}
             required
-            min="0"
           />
           <Input
-            label="Hạn chius (dd/mm/yyyy)"
+            label="Hạn đóng (dd/mm/yyyy)"
             type="date"
             value={editFormData.due_date ?? ''}
-            onChange={(e) => setEditFormData({ ...editFormData, due_date: e.target.value })}
+            onChange={(e) => {
+              setEditErrors({ ...editErrors, due_date: undefined });
+              setEditFormData({ ...editFormData, due_date: e.target.value });
+            }}
+            error={editErrors.due_date}
             required
           />
           <Input
@@ -455,7 +433,7 @@ export const ContributionDetailPage: React.FC = () => {
             value={editFormData.description ?? ''}
             onChange={(e) => setEditFormData({ ...editFormData, description: e.target.value })}
           />
-          <div className="flex justify-end">
+          <div className="flex gap-3 justify-end pt-2">
             <Button variant="secondary" type="button" onClick={() => setIsEditModalOpen(false)}>
               Hủy
             </Button>
@@ -475,64 +453,15 @@ export const ContributionDetailPage: React.FC = () => {
         onCancel={() => setDeleteTarget(null)}
       />
 
-      {/* History Modal */}
-      <Modal
-        isOpen={isHistoryModalOpen}
-        onClose={closeHistory}
-        title="Lịch sử giao dịch"
-        size="lg"
-      >
-        {historyLoading ? (
-          <p className="text-center py-8">Đang tải...</p>
-        ) : historyData.length === 0 ? (
-          <p className="text-center py-8 text-white/50">Chưa có giao dịch nào.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full bg-gray-800 border border-white/10 rounded-lg">
-              <thead className="bg-gray-900">
-                <tr>
-                  <th className="px-6 py-3 text-left text-sm font-medium text-white/50">
-                    Ngày
-                  </th>
-                  <th className="px-6 py-3 text-left text-sm font-medium text-white/50">
-                    Số tiền
-                  </th>
-                  <th className="px-6 py-3 text-left text-sm font-medium text-white/50">
-                    Hình thức
-                  </th>
-                  <th className="px-6 py-3 text-left text-sm font-medium text-white/50">
-                    Ghi chú
-                  </th>
-                  <th className="px-6 py-3 text-left text-sm font-medium text-white/50">
-                    Cầu thủ
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/10">
-                {historyData.map((t) => (
-                  <tr key={t.id} className="hover:bg-gray-700/50">
-                    <td className="px-6 py-4 text-white">
-                      {dayjs(t.paidAt).format('DD/MM/YYYY')}
-                    </td>
-                    <td className="px-6 py-4 text-white">
-                      {t.amount.toLocaleString()} vnđ
-                    </td>
-                    <td className="px-6 py-4 text-white">
-                      {t.method === 'cash' ? 'Tiền mặt' : t.method === 'bank_transfer' ? 'Chuyển khoản' : 'Khác'}
-                    </td>
-                    <td className="px-6 py-4 text-white">
-                      {t.note ?? ''}
-                    </td>
-                    <td className="px-6 py-4 text-white">
-                      {t.playerName}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Modal>
+      {history && (
+        <TransactionHistoryModal
+          contributionId={contribution.id}
+          players={players}
+          player={history.player}
+          onClose={() => setHistory(null)}
+          onChanged={loadData}
+        />
+      )}
     </div>
   );
 };

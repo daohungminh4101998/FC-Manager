@@ -1,5 +1,16 @@
-import type { Contribution, ContributionFormData, ContributionPlayer, ContributionTransaction, PaymentMethod, ContributionPaymentStatus } from '../types';
+import type { Contribution, ContributionFormData, ContributionPlayer, ContributionTransaction, PaymentFormData, PaymentMethod, ContributionPaymentStatus } from '../types';
 import { supabaseClient } from '../apis/common';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const mapTransactionRow = (row: any): ContributionTransaction => ({
+  id: row.id,
+  contributionPlayerId: row.contribution_id,
+  amount: row.amount,
+  paidAt: row.paid_at,
+  method: row.method as PaymentMethod,
+  note: row.note ?? null,
+  createdAt: row.created_at,
+});
 
 export const contributionService = {
   // Contribution CRUD
@@ -138,7 +149,7 @@ export const contributionService = {
       .eq('contribution_id', contributionId);
 
     if (error) throw error;
-    return (data ?? []).map((item) => ({
+    const players: ContributionPlayer[] = (data ?? []).map((item) => ({
       id: item.id,
       contributionId: item.contribution_id,
       playerId: item.player_id,
@@ -149,6 +160,11 @@ export const contributionService = {
         ? { name: item.players.name, jerseyNumber: item.players.jerseyNumber }
         : undefined,
     }));
+    // Without this, Postgres moves a row to the end each time a payment updates it.
+    return players.sort(
+      (a, b) =>
+        (a.players?.name ?? '').localeCompare(b.players?.name ?? '', 'vi') || a.id.localeCompare(b.id)
+    );
   },
 
   // Initialize players for a contribution (called when contribution created)
@@ -205,7 +221,38 @@ export const contributionService = {
     return transaction[0];
   },
 
-  // Update player payment status after a transaction
+  // Both return false when the transaction no longer exists, e.g. another admin just deleted it.
+  // The database then recomputes the player's amount_paid and status, and logs the change
+  // (supabase/sql/10_contribution_transaction_edit.sql).
+  updateTransaction: async (id: string, data: PaymentFormData): Promise<boolean> => {
+    const { data: updated, error } = await supabaseClient
+      .from('contribution_transactions')
+      .update({
+        amount: data.amount,
+        method: data.method,
+        paid_at: data.paidAt,
+        note: data.note.trim() || null,
+      })
+      .eq('id', id)
+      .select('id');
+
+    if (error) throw error;
+    return updated.length > 0;
+  },
+
+  deleteTransaction: async (id: string): Promise<boolean> => {
+    const { data: deleted, error } = await supabaseClient
+      .from('contribution_transactions')
+      .delete()
+      .eq('id', id)
+      .select('id');
+
+    if (error) throw error;
+    return deleted.length > 0;
+  },
+
+  // Update player payment status after a transaction. SQL 10 makes the database do this itself
+  // and override what is written here, so this can go once 10 has run on production.
   updatePlayerPayment: async (
     contributionPlayerId: string,
     amountPaid: number
@@ -242,6 +289,31 @@ export const contributionService = {
     if (updateError) throw updateError;
   },
 
+  // Records everything the player still owes as one transaction, and returns the amount (0 if
+  // nothing was owed). The balance is read here, not taken from the page: a team can have
+  // several admins recording payments, so the page may be out of date and would collect the
+  // same money twice.
+  payRemaining: async (
+    contributionPlayerId: string,
+    method: PaymentMethod,
+    paidAt: string
+  ): Promise<number> => {
+    const { data, error } = await supabaseClient
+      .from('contribution_players')
+      .select('amount_due, amount_paid')
+      .eq('id', contributionPlayerId)
+      .single();
+
+    if (error) throw error;
+
+    const remaining = data.amount_due - data.amount_paid;
+    if (remaining <= 0) return 0;
+
+    await contributionService.addTransaction(contributionPlayerId, remaining, method, paidAt);
+    await contributionService.updatePlayerPayment(contributionPlayerId, remaining);
+    return remaining;
+  },
+
   // Get transaction history for a contribution player
   getTransactions: async (
     contributionPlayerId: string
@@ -250,18 +322,11 @@ export const contributionService = {
       .from('contribution_transactions')
       .select('*')
       .eq('contribution_id', contributionPlayerId)
-      .order('paid_at', { ascending: false });
+      .order('paid_at', { ascending: false })
+      .order('created_at', { ascending: false });
 
     if (error) throw error;
-    return (data ?? []).map((t) => ({
-      id: t.id,
-      contributionPlayerId: t.contribution_id,
-      amount: t.amount,
-      paidAt: t.paid_at,
-      method: t.method as PaymentMethod,
-      note: t.note ?? null,
-      createdAt: t.created_at,
-    }));
+    return (data ?? []).map(mapTransactionRow);
   },
 
   // Get transaction history for a contribution (all players)
@@ -286,19 +351,12 @@ export const contributionService = {
       .from('contribution_transactions')
       .select('*')
       .in('contribution_id', playerIds)
-      .order('paid_at', { ascending: false });
+      .order('paid_at', { ascending: false })
+      .order('created_at', { ascending: false });
 
     if (transactionError) throw transactionError;
 
-    return (transactionData ?? []).map((t) => ({
-      id: t.id,
-      contributionPlayerId: t.contribution_id,
-      amount: t.amount,
-      paidAt: t.paid_at,
-      method: t.method as PaymentMethod,
-      note: t.note ?? null,
-      createdAt: t.created_at,
-    }));
+    return (transactionData ?? []).map(mapTransactionRow);
   },
 
   // Get summary stats for a contribution

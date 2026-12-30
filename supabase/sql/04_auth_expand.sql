@@ -1,7 +1,8 @@
 -- 04 — Supabase Auth và RLS: chuẩn bị. CHẠY TRƯỚC KHI DEPLOY bản app mới.
 --
 -- Chỉ thêm, không khóa gì: app đang chạy vẫn dùng được bình thường. RLS được bật ở
--- file 05. Chạy lại nhiều lần không sao. Xem supabase/README.md.
+-- file 05. Chạy lại nhiều lần không sao, nhưng chạy lại xong phải chạy lại cả file 09
+-- (quyền đóng quỹ). Xem supabase/README.md.
 
 begin;
 
@@ -133,7 +134,7 @@ create policy fcm_matches_manage on public.matches for all to authenticated
   using ((select private.is_super_admin()) or ((select private.is_admin()) and team_id = (select private.my_team_id())))
   with check ((select private.is_super_admin()) or ((select private.is_admin()) and team_id = (select private.my_team_id())));
 
--- Đóng quỹ: mọi thành viên của đội đều thao tác được (chủ ý, xem spec.md mục 7).
+-- Đóng quỹ: ở bước này mọi thành viên của đội đều ghi được. File 09 siết lại, chỉ còn Admin.
 create policy fcm_contributions_member on public.contributions for all to authenticated
   using ((select private.is_super_admin()) or team_id = (select private.my_team_id()))
   with check ((select private.is_super_admin()) or team_id = (select private.my_team_id()));
