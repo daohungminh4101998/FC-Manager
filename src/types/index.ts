@@ -154,6 +154,14 @@ export interface ContributionTransaction {
   createdAt: string;
 }
 
+/** The fields an admin fills in when recording a payment, and may change afterwards. */
+export interface PaymentFormData {
+  amount: number;
+  method: PaymentMethod;
+  paidAt: string; // YYYY-MM-DD
+  note: string;
+}
+
 // =====================
 // Auth Types
 // =====================

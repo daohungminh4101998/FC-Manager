@@ -24,6 +24,7 @@ export const TeamsPage: React.FC = () => {
   const [formTarget, setFormTarget] = useState<TeamSummary | 'new' | null>(null);
   const [adminsTarget, setAdminsTarget] = useState<TeamSummary | null>(null);
   const [removeTarget, setRemoveTarget] = useState<{ team: TeamSummary; mode: RemoveMode } | null>(null);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
 
   const {
     register,
@@ -67,6 +68,12 @@ export const TeamsPage: React.FC = () => {
     } else {
       await run(() => teamService.deletePermanently(team.id), `Đã xóa vĩnh viễn đội ${team.name}`);
     }
+  };
+
+  const handleRestore = async (team: TeamSummary) => {
+    setRestoringId(team.id);
+    await run(() => teamService.setActive(team.id, true), `Đã khôi phục đội ${team.name}`);
+    setRestoringId(null);
   };
 
   const openTeam = (team: TeamSummary) => {
@@ -152,9 +159,8 @@ export const TeamsPage: React.FC = () => {
                     size="sm"
                     variant="secondary"
                     leftIcon={<RotateCcw className="w-4 h-4" />}
-                    onClick={() =>
-                      run(() => teamService.setActive(team.id, true), `Đã khôi phục đội ${team.name}`)
-                    }
+                    isLoading={restoringId === team.id}
+                    onClick={() => handleRestore(team)}
                   >
                     Khôi phục
                   </Button>

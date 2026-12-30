@@ -12,7 +12,7 @@ Phải đăng nhập mới xem được dữ liệu; chỉ `/intro`, `/login`, `
 
 - **SuperAdmin** ("Quản trị hệ thống"): chỉ có **duy nhất 1 tài khoản** (ràng buộc ở DB), không thuộc đội nào. Quản lý các đội và tài khoản Admin tại `/teams`; chọn một đội để thao tác như Admin của đội đó.
 - **Admin** ("Quản trị viên"): toàn quyền trong đội của mình. Mỗi Admin gắn với đúng 1 đội, một đội có thể có nhiều Admin. Chỉ SuperAdmin tạo được tài khoản Admin.
-- **Player** ("Cầu thủ"): chỉ xem dữ liệu của đội mình, và tự sửa được **hồ sơ của chính mình** (xem mục 1). Tại trang Điểm danh **chỉ thấy dòng của chính mình** và tự bật "Có mặt"/"Vắng mặt" rồi lưu; không có nút hành động hàng loạt. Không vào được trang "Sau trận". Trang Đóng quỹ hiện không giới hạn theo vai trò (xem mục 7).
+- **Player** ("Cầu thủ"): chỉ xem dữ liệu của đội mình, và tự sửa được **hồ sơ của chính mình** (xem mục 1). Tại trang Điểm danh **chỉ thấy dòng của chính mình** và tự bật "Có mặt"/"Vắng mặt" rồi lưu; không có nút hành động hàng loạt. Không vào được trang "Sau trận". Trang Đóng quỹ chỉ xem, kể cả lịch sử đóng của mọi người trong đội (xem mục 7).
 - **User** ("Người xem"): vai trò cũ, chỉ xem; không tạo mới được nữa.
 
 **Quản lý đội** (`/teams`, chỉ SuperAdmin):
@@ -91,23 +91,24 @@ Trang tổng quan, tổng hợp dữ liệu từ các module khác, không có n
 
 ## 7. Đóng quỹ (`/contributions`, `/contributions/:id`)
 
-Mô hình 3 cấp: **Đợt thu quỹ (Contribution)** → **Nghĩa vụ đóng của từng cầu thủ (ContributionPlayer)** → **Giao dịch thanh toán (ContributionTransaction)**. **Mọi thành viên trong đội** đều xem, tạo, sửa, xóa đợt thu và ghi nhận thanh toán được, không phân biệt vai trò (đã chốt giữ như vậy).
+Mô hình 3 cấp: **Đợt thu quỹ (Contribution)** → **Nghĩa vụ đóng của từng cầu thủ (ContributionPlayer)** → **Giao dịch thanh toán (ContributionTransaction)**. Mọi thành viên trong đội đều **xem** được; chỉ **Admin của đội và SuperAdmin** được tạo, sửa, xóa đợt thu, ghi nhận thanh toán, và sửa, xóa giao dịch.
 
 - **Tạo đợt thu mới**: nhập tên đợt, số tiền mặc định mỗi người, hạn đóng, mô tả (tùy chọn).
   - Khi tạo, hệ thống **tự động khởi tạo nghĩa vụ đóng góp cho mọi cầu thủ đang active của đội** (`is_active = true`) với số tiền = số tiền mặc định của đợt, trạng thái ban đầu `unpaid`.
 - **Trang chi tiết đợt thu**: liệt kê từng cầu thủ với số tiền phải đóng / đã đóng / còn thiếu / trạng thái, và cho phép **ghi nhận thanh toán** (số tiền, hình thức: tiền mặt / chuyển khoản / khác, ngày thu, ghi chú).
-  - Mỗi lần ghi nhận thanh toán: tạo 1 bản ghi giao dịch, đồng thời cộng dồn vào `amount_paid` của cầu thủ đó và **tự tính lại trạng thái**:
+  - Mỗi lần ghi nhận thanh toán: tạo 1 bản ghi giao dịch. Mỗi khi giao dịch được thêm, sửa hoặc xóa, database **tự tính lại** `amount_paid` (bằng tổng các giao dịch) và trạng thái của cầu thủ đó:
     - `amount_paid >= amount_due` → `paid` (đã đóng)
     - `0 < amount_paid < amount_due` → `partial` (đóng một phần)
     - `amount_paid == 0` → `unpaid` (chưa đóng)
     - `exempt` (miễn giảm) không tự động suy ra — chỉ được set thủ công (ở nơi khác/DB), không có UI để gán trạng thái này trong code hiện tại.
-  - Có API xem lịch sử giao dịch (`getTransactions`) và tính tổng hợp đợt thu (`getSummary`: tổng cần thu, tổng đã thu, còn thiếu, số người theo từng trạng thái) — dùng cho cả trang chi tiết và Dashboard.
+  - **Lịch sử giao dịch**: nút "Lịch sử" ở đầu trang hiện mọi giao dịch của đợt; nút "Lịch sử" ở mỗi dòng chỉ hiện giao dịch của cầu thủ đó trong đợt đang xem. Ai trong đội cũng xem được cả hai.
+  - **Sửa, xóa giao dịch**: icon trên mỗi dòng lịch sử, chỉ Admin và SuperAdmin thấy. Sửa được số tiền, ngày, hình thức, ghi chú; ghi nhầm người thì xóa rồi thu lại. Xóa là xóa hẳn, có hỏi lại. Đợt đã quá hạn vẫn sửa, xóa được. Mỗi lần sửa, xóa được ghi nhật ký (ai, lúc nào, giá trị cũ), chỉ xem được trong Supabase.
+  - Có API tính tổng hợp đợt thu (`getSummary`: tổng cần thu, tổng đã thu, còn thiếu, số người theo từng trạng thái) — dùng cho cả trang chi tiết và Dashboard.
 - Danh sách đợt thu (`ContributionsPage`) hiện luôn hiển thị trạng thái tĩnh "Đang mở" cho mọi đợt (chưa tính theo hạn đóng hay đã thu đủ chưa).
 
 ## Ghi chú về trạng thái triển khai (chưa hoàn thiện / hạn chế đã biết)
 
 - Trang danh sách đợt thu quỹ chưa tính trạng thái "đã đóng đủ" / "quá hạn" thực tế — luôn hiển thị "Đang mở".
-- Trang chi tiết đợt thu có các nút "Chỉnh sửa", "Xóa" đợt thu và "Lịch sử" giao dịch của từng cầu thủ nhưng **chưa được cài đặt** (còn để `// TODO`).
 - Điểm danh không giữ lịch sử theo thời gian — lần lưu sau ghi đè lần lưu trước.
 - Phân quyền theo vai trò và tách dữ liệu theo đội được thực thi ở database (Supabase RLS); việc ẩn nút trên giao diện chỉ để dễ dùng. Mọi thành viên trong đội vẫn đọc được số điện thoại của nhau và mã mời của đội.
 - Không có đăng nhập bằng email nên không tự lấy lại mật khẩu được: phải nhờ Admin của đội (cầu thủ) hoặc SuperAdmin (Admin).

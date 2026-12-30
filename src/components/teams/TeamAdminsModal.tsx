@@ -32,6 +32,7 @@ export const TeamAdminsModal: React.FC<TeamAdminsModalProps> = ({ team, onClose,
   const [admins, setAdmins] = useState<AdminAccount[] | null>(null);
   const [resetTarget, setResetTarget] = useState<AdminAccount | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminAccount | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
 
   const createForm = useForm<NewAdminForm>();
   const resetForm = useForm<{ newPassword: string }>();
@@ -80,6 +81,15 @@ export const TeamAdminsModal: React.FC<TeamAdminsModalProps> = ({ team, onClose,
     if (ok) setResetTarget(null);
   };
 
+  const handleToggleActive = async (admin: AdminAccount) => {
+    setTogglingId(admin.id);
+    await run(
+      () => accountService.setActive(admin.id, !admin.isActive),
+      admin.isActive ? `Đã khóa ${admin.username}` : `Đã mở khóa ${admin.username}`
+    );
+    setTogglingId(null);
+  };
+
   const handleDelete = async () => {
     if (!deleteTarget) return;
     const target = deleteTarget;
@@ -123,12 +133,8 @@ export const TeamAdminsModal: React.FC<TeamAdminsModalProps> = ({ team, onClose,
                         leftIcon={
                           admin.isActive ? <Lock className="w-3.5 h-3.5" /> : <LockOpen className="w-3.5 h-3.5" />
                         }
-                        onClick={() =>
-                          run(
-                            () => accountService.setActive(admin.id, !admin.isActive),
-                            admin.isActive ? `Đã khóa ${admin.username}` : `Đã mở khóa ${admin.username}`
-                          )
-                        }
+                        isLoading={togglingId === admin.id}
+                        onClick={() => handleToggleActive(admin)}
                       >
                         {admin.isActive ? 'Khóa' : 'Mở khóa'}
                       </Button>

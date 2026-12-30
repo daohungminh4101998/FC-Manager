@@ -27,21 +27,24 @@ export const PlayersPage: React.FC = () => {
   const teamId = useTeamId();
   const [players, setPlayers] = useState<Player[]>([]);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'active' | 'inactive'>('active');
+  const [statusTab, setStatusTab] = useState<'active' | 'inactive'>('active');
+  // Only admins get the tabs. Derived, so losing the role can't leave the page on "inactive".
+  const statusFilter = isAdmin ? statusTab : 'active';
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingPlayer, setEditingPlayer] = useState<Player | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Player | null>(null);
   const [deleteMode, setDeleteMode] = useState<'deactivate' | 'hard-delete'>('deactivate');
   const [checkingDeletability, setCheckingDeletability] = useState(false);
   const [canHardDelete, setCanHardDelete] = useState(false);
+  const [isReactivating, setIsReactivating] = useState(false);
   // By player id. Only admins load it, to offer resetting a player's password.
   const [accounts, setAccounts] = useState<Map<string, PlayerAccount>>(new Map());
   const [resetTarget, setResetTarget] = useState<{ player: Player; account: PlayerAccount } | null>(null);
 
   const load = useCallback(async () => {
-    const data = await playerService.getAll(teamId);
+    const data = await (isAdmin ? playerService.getAll(teamId) : playerService.getActive(teamId));
     setPlayers(data);
-  }, [teamId]);
+  }, [isAdmin, teamId]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -125,12 +128,15 @@ export const PlayersPage: React.FC = () => {
   };
 
   const handleReactivate = async (p: Player) => {
+    setIsReactivating(true);
     try {
       await playerService.setActive(p.id, true);
       addToast(`Đã kích hoạt lại cầu thủ ${p.name}`, 'success');
-      load();
+      await load();
     } catch (err) {
       addToast(err instanceof Error ? err.message : 'Có lỗi xảy ra!', 'error');
+    } finally {
+      setIsReactivating(false);
     }
   };
 
@@ -162,29 +168,31 @@ export const PlayersPage: React.FC = () => {
 
       {isAdmin && <InviteCodeCard teamId={teamId} />}
 
-      {/* Status tabs */}
-      <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-gray-900/60 border border-white/10">
-        <button
-          onClick={() => setStatusFilter('active')}
-          className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all ${
-            statusFilter === 'active'
-              ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20'
-              : 'text-white/50 hover:text-white/80 border border-transparent'
-          }`}
-        >
-          Đang hoạt động
-        </button>
-        <button
-          onClick={() => setStatusFilter('inactive')}
-          className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all ${
-            statusFilter === 'inactive'
-              ? 'bg-white/10 text-white border border-white/20'
-              : 'text-white/50 hover:text-white/80 border border-transparent'
-          }`}
-        >
-          Đã vô hiệu hóa
-        </button>
-      </div>
+      {/* Status tabs — players only see active teammates */}
+      {isAdmin && (
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-gray-900/60 border border-white/10">
+          <button
+            onClick={() => setStatusTab('active')}
+            className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all ${
+              statusFilter === 'active'
+                ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20'
+                : 'text-white/50 hover:text-white/80 border border-transparent'
+            }`}
+          >
+            Đang hoạt động
+          </button>
+          <button
+            onClick={() => setStatusTab('inactive')}
+            className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all ${
+              statusFilter === 'inactive'
+                ? 'bg-white/10 text-white border border-white/20'
+                : 'text-white/50 hover:text-white/80 border border-transparent'
+            }`}
+          >
+            Đã vô hiệu hóa
+          </button>
+        </div>
+      )}
 
       {/* Player list — cards on mobile (avoids squeezing 6 columns / horizontal scroll),
           table on sm+ where there's enough width to show everything at a glance */}
@@ -248,7 +256,8 @@ export const PlayersPage: React.FC = () => {
                       ) : (
                         <button
                           onClick={() => handleReactivate(p)}
-                          className="w-10 h-10 rounded-lg text-white/40 hover:text-emerald-400 hover:bg-emerald-500/10 transition-all flex items-center justify-center"
+                          disabled={isReactivating}
+                          className="w-10 h-10 rounded-lg text-white/40 hover:text-emerald-400 hover:bg-emerald-500/10 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           <RotateCcw className="w-4 h-4" />
                         </button>
@@ -279,9 +288,11 @@ export const PlayersPage: React.FC = () => {
                     <th className="px-5 py-3.5 text-left text-xs font-medium text-white/40 uppercase tracking-wider">
                       SĐT
                     </th>
-                    <th className="px-5 py-3.5 text-right text-xs font-medium text-white/40 uppercase tracking-wider">
-                      Thao tác
-                    </th>
+                    {isAdmin && (
+                      <th className="px-5 py-3.5 text-right text-xs font-medium text-white/40 uppercase tracking-wider">
+                        Thao tác
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
@@ -314,8 +325,8 @@ export const PlayersPage: React.FC = () => {
                           <span className="text-white/20">—</span>
                         )}
                       </td>
-                      <td className="px-5 py-4 text-right">
-                        {isAdmin && (
+                      {isAdmin && (
+                        <td className="px-5 py-4 text-right">
                           <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
                             {statusFilter === 'active' ? (
                               <>
@@ -344,14 +355,15 @@ export const PlayersPage: React.FC = () => {
                             ) : (
                               <button
                                 onClick={() => handleReactivate(p)}
-                                className="p-1.5 rounded-lg text-white/40 hover:text-emerald-400 hover:bg-emerald-500/10 transition-all"
+                                disabled={isReactivating}
+                                className="p-1.5 rounded-lg text-white/40 hover:text-emerald-400 hover:bg-emerald-500/10 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                               >
                                 <RotateCcw className="w-4 h-4" />
                               </button>
                             )}
                           </div>
-                        )}
-                      </td>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

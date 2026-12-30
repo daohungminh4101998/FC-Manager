@@ -32,7 +32,8 @@ export function getLocalSupabase() {
   };
 }
 
-function sql(input) {
+/** Chạy SQL thẳng trong container, bỏ qua API và RLS. */
+export function sql(input) {
   const { status, stdout, stderr } = run(
     'docker',
     ['exec', '-i', DB_CONTAINER, 'psql', '-U', 'postgres', '-d', 'postgres', '-qAt', '-v', 'ON_ERROR_STOP=1'],
@@ -59,6 +60,8 @@ async function loadSampleData({ url, secretKey }) {
   sqlFile('supabase/sql/05_auth_enforce.sql');
   sqlFile('supabase/sql/07_match_type.sql');
   sqlFile('supabase/sql/08_player_self_edit.sql');
+  sqlFile('supabase/sql/09_contributions_admin_only.sql');
+  sqlFile('supabase/sql/10_contribution_transaction_edit.sql');
 
   // Mật khẩu tạm ngẫu nhiên bất tiện khi thử: dùng chung một mật khẩu, vẫn bắt đổi như thật.
   const db = createClient(url, secretKey, { auth: { persistSession: false, autoRefreshToken: false } });

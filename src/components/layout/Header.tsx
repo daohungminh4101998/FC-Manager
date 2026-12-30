@@ -15,6 +15,7 @@ const pageTitles: Record<string, { title: string; desc: string }> = {
   '/matches': { title: 'Quản lý trận đấu', desc: 'Lịch thi đấu và kết quả' },
   '/attendance': { title: 'Điểm danh', desc: 'Quản lý điểm danh theo trận' },
   '/statistics': { title: 'Thống kê', desc: 'Thống kê hiệu suất cầu thủ' },
+  '/contributions': { title: 'Đóng quỹ', desc: 'Các đợt thu của đội' },
   '/teams': { title: 'Quản lý đội', desc: 'Các đội bóng và tài khoản quản trị' },
   '/performance': { title: 'Cập nhật sau trận', desc: 'Nhập bàn thắng và kiến tạo' },
 };

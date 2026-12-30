@@ -47,6 +47,53 @@ export const Input: React.FC<InputProps> = ({
   );
 };
 
+interface MoneyInputProps extends Omit<InputProps, 'type' | 'value' | 'onChange'> {
+  /** Whole vnđ. 0 shows as an empty field. */
+  value: number;
+  onValueChange: (value: number) => void;
+}
+
+const formatDigits = (value: number) =>
+  value ? value.toLocaleString('en-US', { maximumFractionDigits: 0 }) : '';
+
+/** Accepts digits only and groups them while typing: 100000 → 100,000. */
+export const MoneyInput: React.FC<MoneyInputProps> = ({ value, onValueChange, ...props }) => {
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const next = Number(input.value.replace(/\D/g, ''));
+    const text = formatDigits(next);
+
+    // Commas come and go, so keep the caret in place by the digits to its right.
+    let digitsAfter = input.value.slice(input.selectionStart ?? undefined).replace(/\D/g, '').length;
+    let caret = text.length;
+    while (digitsAfter > 0 && caret > 0) {
+      caret--;
+      if (text[caret] !== ',') digitsAfter--;
+    }
+    // Backspace must step over a comma, or it would only ever delete that comma.
+    const isForwardDelete = (e.nativeEvent as InputEvent).inputType === 'deleteContentForward';
+    if (text[caret - 1] === ',' && !isForwardDelete) caret--;
+
+    // Written here because React puts the caret at the end when it changes the text itself.
+    input.value = text;
+    input.setSelectionRange(caret, caret);
+    onValueChange(next);
+  };
+
+  return (
+    <Input
+      inputMode="numeric"
+      autoComplete="off"
+      placeholder="0"
+      maxLength={15}
+      {...props}
+      type="text"
+      value={formatDigits(value)}
+      onChange={handleChange}
+    />
+  );
+};
+
 interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
   label?: string;
   error?: string;

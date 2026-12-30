@@ -132,6 +132,51 @@ Quay lại: chỉ cần revert code, giữ cột này không ảnh hưởng app 
 
 Quay lại: chỉ cần revert code, giữ các phần này không ảnh hưởng app cũ. Muốn bỏ hẳn thì revert code trước, rồi chạy `rollback/G_remove_player_self_edit.sql`.
 
+## Chỉ Admin được ghi đóng quỹ
+
+File `09` chỉ đổi quyền ở database, không đụng tới dữ liệu: cả đội vẫn xem được đóng quỹ, còn thêm, sửa, xóa thì chỉ Admin của đội và SuperAdmin.
+
+1. **Chạy `sql/09_contributions_admin_only.sql`.**
+2. **Merge vào `main` ngay sau đó.** App mới ẩn các nút đó với cầu thủ; trong lúc chờ Vercel, app cũ vẫn hiện nút nhưng bấm vào không có tác dụng.
+
+**Mỗi lần chạy lại `04` phải chạy lại `09`**, vì `04` tạo lại quyền cũ, cho mọi thành viên ghi.
+
+Quay lại: chạy `rollback/H_contributions_member_write.sql`, không cần revert code trước.
+
+## Sửa, xóa giao dịch quỹ
+
+Sau file `10`, database tự tính "Đã đóng" và trạng thái của từng người từ các giao dịch, và ghi nhật ký mỗi lần sửa, xóa.
+
+1. **Sao lưu**: chạy workflow "Supabase Auto Backup".
+2. **Xem ai sẽ bị đổi số.** File `10` tính lại mọi đợt thu đang có. Câu lệnh này chỉ đọc, liệt kê người có "Đã đóng" đang lưu khác với tổng giao dịch; không có dòng nào nghĩa là không ai bị đổi:
+   ```sql
+   select t.name as doi, c.name as dot_thu, p.name as cau_thu,
+          cp.amount_paid as dang_luu, g.tong as tong_giao_dich, g.so_lan as so_giao_dich
+   from public.contribution_players cp
+   join public.contributions c on c.id = cp.contribution_id
+   join public.teams t on t.id = c.team_id
+   join public.players p on p.id = cp.player_id
+   cross join lateral (
+     select coalesce(sum(x.amount), 0) as tong, count(*) as so_lan
+     from public.contribution_transactions x where x.contribution_id = cp.id
+   ) g
+   where cp.amount_paid <> g.tong
+   order by 1, 2, 3;
+   ```
+   Sau `10`, `dang_luu` sẽ thành `tong_giao_dich`. Ai đã đóng thật mà thiếu giao dịch thì ghi bổ sung vào bảng `contribution_transactions` trước. Giao dịch bị ghi trùng thì xóa trong app sau khi merge.
+3. **Chạy `sql/10_contribution_transaction_edit.sql`.** App cũ vẫn chạy bình thường sau bước này.
+4. **Merge vào `main`.** Không merge trước bước 3: sửa, xóa giao dịch sẽ không tính lại "Đã đóng" và không có nhật ký.
+
+Chạy lại `04`, `05` hay `09` thì không phải chạy lại `10`.
+
+Xem nhật ký (ai, lúc nào, giá trị cũ và mới). Không đọc được qua app hay API. `changed_by` trống nghĩa là sửa thẳng trong Supabase:
+
+```sql
+select * from private.contribution_transaction_logs order by changed_at desc;
+```
+
+Quay lại: chỉ cần revert code. Muốn bỏ hẳn thì revert code trước, rồi chạy `rollback/I_remove_transaction_edit.sql`.
+
 ## Quay lại
 
 | Lỗi xảy ra khi | Cách làm |
@@ -139,7 +184,7 @@ Quay lại: chỉ cần revert code, giữ các phần này không ảnh hưởn
 | Đang chạy `04`, `05` hoặc `06` | Không cần làm gì, transaction đã tự hủy |
 | Sau `04`, hoặc sau khi chuyển tài khoản | Không cần làm gì, app cũ không dùng tới các phần này |
 | Đã deploy app mới, chưa chạy `05` | Quay lại code |
-| Sau `05`, có màn hình thiếu dữ liệu hoặc không lưu được | Chạy `D`. Sửa policy trong file `04`, chạy lại `04`, `05` rồi `08` là khóa lại |
+| Sau `05`, có màn hình thiếu dữ liệu hoặc không lưu được | Chạy `D`. Sửa policy trong file `04` (đóng quỹ: file `09`), chạy lại `04`, `05`, `08` rồi `09` là khóa lại |
 | Sau `05`, app mới hỏng nặng | Chạy `E`, rồi quay lại code |
 | Sau `06` | Không về app cũ được. Vẫn dùng được `D`; cuối cùng là nạp lại file backup |
 
@@ -159,6 +204,8 @@ App ngừng hoạt động trong lúc làm. Dùng được cho cả project Supa
 5. Chạy lại `sql/05_auth_enforce.sql`. Project trống thì phải làm cả bước 3 và 4 của phần trên.
 6. Chạy lại `sql/07_match_type.sql`. Bắt buộc khi file backup được tạo trước lúc chạy `07`; chạy thừa cũng không sao.
 7. Chạy lại `sql/08_player_self_edit.sql`. Luôn bắt buộc, vì bước 5 vừa thu hồi quyền gọi hàm.
+8. Chạy lại `sql/09_contributions_admin_only.sql`. Luôn bắt buộc, vì bước 3 vừa cho mọi thành viên ghi đóng quỹ trở lại.
+9. Chạy lại `sql/10_contribution_transaction_edit.sql`. Bắt buộc khi file backup được tạo trước lúc chạy `10`; chạy thừa cũng không sao.
 
 ## Việc thường gặp
 
