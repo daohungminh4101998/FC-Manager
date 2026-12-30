@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, User, KeyRound, LogOut, Menu } from 'lucide-react';
+import { Bell, User, KeyRound, LogOut, Menu, Pencil } from 'lucide-react';
 import dayjs from 'dayjs';
 import 'dayjs/locale/vi';
 import { useAuth } from '../../contexts/AuthContext';
@@ -26,11 +26,15 @@ const roleLabels: Record<string, string> = {
   Player: 'Cầu thủ',
 };
 
+const avatarClass =
+  'w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-green-600 flex items-center justify-center text-white text-sm font-bold shadow-lg shadow-emerald-500/20 shrink-0';
+
 interface HeaderProps {
   onMenuClick: () => void;
+  onProfileClick: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
+export const Header: React.FC<HeaderProps> = ({ onMenuClick, onProfileClick }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, isSuperAdmin, logout } = useAuth();
@@ -105,9 +109,25 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
             <p className="text-[10px] text-white/40">{roleLabels[user.role]}</p>
           </div>
         )}
-        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-green-600 flex items-center justify-center text-white text-sm font-bold shadow-lg shadow-emerald-500/20 shrink-0">
-          {user ? user.username.charAt(0).toUpperCase() : '?'}
-        </div>
+        {/* Only players have a profile to edit. */}
+        {user?.playerId ? (
+          <button
+            onClick={onProfileClick}
+            title="Hồ sơ của tôi"
+            className={`${avatarClass} group relative hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 transition-all`}
+          >
+            <span className="group-hover:hidden group-focus-visible:hidden">
+              {user.username.charAt(0).toUpperCase()}
+            </span>
+            <Pencil className="w-4 h-4 hidden group-hover:block group-focus-visible:block" />
+            {/* Touch screens can't hover, so they always show a small pencil. */}
+            <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-md bg-gray-900 border border-white/20 hidden [@media(hover:none)]:flex items-center justify-center">
+              <Pencil className="w-2.5 h-2.5 text-emerald-400" />
+            </span>
+          </button>
+        ) : (
+          <div className={avatarClass}>{user ? user.username.charAt(0).toUpperCase() : '?'}</div>
+        )}
         {user && (
           <Link
             to="/change-password"

@@ -120,6 +120,18 @@ update public.matches set match_type = 'Internal', opponent = 'Trận nội bộ
 
 Quay lại: chỉ cần revert code, giữ cột này không ảnh hưởng app cũ. Muốn bỏ hẳn cột thì revert code trước, rồi chạy `rollback/F_remove_match_type.sql`.
 
+## Cầu thủ tự sửa hồ sơ
+
+1. **Sao lưu**: chạy workflow "Supabase Auto Backup".
+2. **Chạy `sql/08_player_self_edit.sql`.** App cũ vẫn chạy bình thường sau bước này. Từ lúc này:
+   - Hai cầu thủ đang hoạt động trong một đội không được trùng họ tên. Đang có tên trùng thì file báo lỗi kèm danh sách và không đổi gì: đổi tên ở trang Cầu thủ rồi chạy lại.
+   - Cầu thủ đã bị vô hiệu hóa không đăng nhập được nữa, kể cả người bị vô hiệu hóa từ trước.
+3. **Merge vào `main`.** Không merge trước bước 2: cầu thủ sẽ không lưu được hồ sơ vì chưa có hàm `update_my_profile`.
+
+**Mỗi lần chạy lại `05` phải chạy lại `08`**, vì `05` thu hồi quyền gọi mọi hàm nó không biết.
+
+Quay lại: chỉ cần revert code, giữ các phần này không ảnh hưởng app cũ. Muốn bỏ hẳn thì revert code trước, rồi chạy `rollback/G_remove_player_self_edit.sql`.
+
 ## Quay lại
 
 | Lỗi xảy ra khi | Cách làm |
@@ -127,7 +139,7 @@ Quay lại: chỉ cần revert code, giữ cột này không ảnh hưởng app 
 | Đang chạy `04`, `05` hoặc `06` | Không cần làm gì, transaction đã tự hủy |
 | Sau `04`, hoặc sau khi chuyển tài khoản | Không cần làm gì, app cũ không dùng tới các phần này |
 | Đã deploy app mới, chưa chạy `05` | Quay lại code |
-| Sau `05`, có màn hình thiếu dữ liệu hoặc không lưu được | Chạy `D`. Sửa policy trong file `04`, chạy lại `04` rồi `05` là khóa lại |
+| Sau `05`, có màn hình thiếu dữ liệu hoặc không lưu được | Chạy `D`. Sửa policy trong file `04`, chạy lại `04`, `05` rồi `08` là khóa lại |
 | Sau `05`, app mới hỏng nặng | Chạy `E`, rồi quay lại code |
 | Sau `06` | Không về app cũ được. Vẫn dùng được `D`; cuối cùng là nạp lại file backup |
 
@@ -146,6 +158,7 @@ App ngừng hoạt động trong lúc làm. Dùng được cho cả project Supa
 4. Chạy `node scripts/migrate-accounts.mjs`. Người đã có mật khẩu trong backup giữ nguyên mật khẩu; ai chưa có thì được cấp mật khẩu tạm.
 5. Chạy lại `sql/05_auth_enforce.sql`. Project trống thì phải làm cả bước 3 và 4 của phần trên.
 6. Chạy lại `sql/07_match_type.sql`. Bắt buộc khi file backup được tạo trước lúc chạy `07`; chạy thừa cũng không sao.
+7. Chạy lại `sql/08_player_self_edit.sql`. Luôn bắt buộc, vì bước 5 vừa thu hồi quyền gọi hàm.
 
 ## Việc thường gặp
 

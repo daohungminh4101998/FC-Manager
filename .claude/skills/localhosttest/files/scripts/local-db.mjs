@@ -58,6 +58,7 @@ async function loadSampleData({ url, secretKey }) {
   if (migrate.status !== 0) throw new Error(`chuyển tài khoản lỗi:\n${migrate.stderr}`);
   sqlFile('supabase/sql/05_auth_enforce.sql');
   sqlFile('supabase/sql/07_match_type.sql');
+  sqlFile('supabase/sql/08_player_self_edit.sql');
 
   // Mật khẩu tạm ngẫu nhiên bất tiện khi thử: dùng chung một mật khẩu, vẫn bắt đổi như thật.
   const db = createClient(url, secretKey, { auth: { persistSession: false, autoRefreshToken: false } });

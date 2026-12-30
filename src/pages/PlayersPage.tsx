@@ -1,27 +1,18 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { useForm } from 'react-hook-form';
 import { Plus, Pencil, Ban, RotateCcw, Phone, KeyRound } from 'lucide-react';
 import { accountService } from '../services/accountService';
 import { playerService } from '../services/playerService';
 import type { Player, PlayerAccount, PlayerFormData, Position } from '../types';
-import { Modal } from '../components/ui/Modal';
 import { Button } from '../components/ui/Button';
-import { Input, Select } from '../components/ui/FormControls';
 import { Badge } from '../components/ui/Badge';
 import { SearchInput } from '../components/ui/SearchInput';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { PlayerFormModal } from '../components/players/PlayerFormModal';
 import { ResetPasswordDialog } from '../components/players/ResetPasswordDialog';
 import { InviteCodeCard } from '../components/teams/InviteCodeCard';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useTeamId } from '../contexts/TeamContext';
-
-const POSITIONS: { value: Position; label: string }[] = [
-  { value: 'GK', label: 'Thủ môn (GK)' },
-  { value: 'DEF', label: 'Hậu vệ (DEF)' },
-  { value: 'MID', label: 'Tiền vệ (MID)' },
-  { value: 'FWD', label: 'Tiền đạo (FWD)' },
-];
 
 const positionBadge: Record<Position, 'amber' | 'blue' | 'emerald' | 'red'> = {
   GK: 'amber',
@@ -43,17 +34,9 @@ export const PlayersPage: React.FC = () => {
   const [deleteMode, setDeleteMode] = useState<'deactivate' | 'hard-delete'>('deactivate');
   const [checkingDeletability, setCheckingDeletability] = useState(false);
   const [canHardDelete, setCanHardDelete] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
   // By player id. Only admins load it, to offer resetting a player's password.
   const [accounts, setAccounts] = useState<Map<string, PlayerAccount>>(new Map());
   const [resetTarget, setResetTarget] = useState<{ player: Player; account: PlayerAccount } | null>(null);
-
-  const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors },
-  } = useForm<PlayerFormData>();
 
   const load = useCallback(async () => {
     const data = await playerService.getAll(teamId);
@@ -77,33 +60,24 @@ export const PlayersPage: React.FC = () => {
 
   const openCreate = () => {
     setEditingPlayer(null);
-    reset({ name: '', jerseyNumber: undefined, position: 'GK', phone: '' });
     setIsModalOpen(true);
   };
 
   const openEdit = (p: Player) => {
     setEditingPlayer(p);
-    reset({ name: p.name, jerseyNumber: p.jerseyNumber, position: p.position, phone: p.phone || '' });
     setIsModalOpen(true);
   };
 
-  const onSubmit = async (data: PlayerFormData) => {
-    setIsSubmitting(true);
-    try {
-      if (editingPlayer) {
-        await playerService.update(editingPlayer.id, { ...data, jerseyNumber: Number(data.jerseyNumber) });
-        addToast('Cập nhật cầu thủ thành công!', 'success');
-      } else {
-        await playerService.create(teamId, { ...data, jerseyNumber: Number(data.jerseyNumber) });
-        addToast('Thêm cầu thủ thành công!', 'success');
-      }
-      setIsModalOpen(false);
-      load();
-    } catch {
-      addToast('Có lỗi xảy ra!', 'error');
-    } finally {
-      setIsSubmitting(false);
+  const handleSave = async (data: PlayerFormData) => {
+    if (editingPlayer) {
+      await playerService.update(editingPlayer.id, data);
+      addToast('Cập nhật cầu thủ thành công!', 'success');
+    } else {
+      await playerService.create(teamId, data);
+      addToast('Thêm cầu thủ thành công!', 'success');
     }
+    setIsModalOpen(false);
+    load();
   };
 
   const openDeactivateDialog = async (p: Player) => {
@@ -155,8 +129,8 @@ export const PlayersPage: React.FC = () => {
       await playerService.setActive(p.id, true);
       addToast(`Đã kích hoạt lại cầu thủ ${p.name}`, 'success');
       load();
-    } catch {
-      addToast('Có lỗi xảy ra!', 'error');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Có lỗi xảy ra!', 'error');
     }
   };
 
@@ -390,63 +364,22 @@ export const PlayersPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Form Modal */}
-      <Modal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        title={editingPlayer ? 'Sửa thông tin cầu thủ' : 'Thêm cầu thủ mới'}
-      >
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <Input
-            label="Họ tên"
-            required
-            placeholder="Nguyễn Văn A"
-            {...register('name', { required: 'Vui lòng nhập họ tên' })}
-            error={errors.name?.message}
-          />
-          <Input
-            label="Số áo"
-            required
-            type="number"
-            min={1}
-            max={99}
-            placeholder="10"
-            {...register('jerseyNumber', {
-              required: 'Vui lòng nhập số áo',
-              min: { value: 1, message: 'Số áo tối thiểu là 1' },
-              max: { value: 99, message: 'Số áo tối đa là 99' },
-            })}
-            error={errors.jerseyNumber?.message}
-          />
-          <Select
-            label="Vị trí"
-            required
-            options={POSITIONS}
-            {...register('position', { required: true })}
-          />
-          <Input
-            label="Số điện thoại"
-            type="tel"
-            placeholder="09xxxxxxxx (không bắt buộc)"
-            {...register('phone')}
-          />
-          <div className="flex gap-3 justify-end pt-2">
-            <Button variant="secondary" type="button" onClick={() => setIsModalOpen(false)}>
-              Hủy
-            </Button>
-            <Button type="submit" isLoading={isSubmitting}>
-              {editingPlayer ? 'Cập nhật' : 'Thêm mới'}
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      {isModalOpen && (
+        <PlayerFormModal
+          title={editingPlayer ? 'Sửa thông tin cầu thủ' : 'Thêm cầu thủ mới'}
+          submitLabel={editingPlayer ? 'Cập nhật' : 'Thêm mới'}
+          player={editingPlayer ?? undefined}
+          onSave={handleSave}
+          onClose={() => setIsModalOpen(false)}
+        />
+      )}
 
       {/* Confirm Deactivate / Hard delete */}
       {deleteMode === 'deactivate' ? (
         <ConfirmDialog
           isOpen={!!deleteTarget}
           title="Vô hiệu hóa cầu thủ"
-          message={`Cầu thủ "${deleteTarget?.name}" sẽ không xuất hiện trong danh sách chọn cho trận mới, đóng quỹ mới, nhưng lịch sử điểm danh/thành tích cũ vẫn được giữ nguyên.`}
+          message={`Cầu thủ "${deleteTarget?.name}" sẽ không đăng nhập được nữa và không xuất hiện trong danh sách chọn cho trận mới, đóng quỹ mới, nhưng lịch sử điểm danh/thành tích cũ vẫn được giữ nguyên.`}
           confirmLabel="Vô hiệu hóa"
           onConfirm={handleDeactivate}
           onCancel={closeDeleteDialog}
