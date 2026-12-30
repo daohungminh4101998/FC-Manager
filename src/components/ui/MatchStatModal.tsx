@@ -4,6 +4,7 @@ import dayjs from 'dayjs';
 import type { Match, Player } from '../../types';
 import { Modal } from './Modal';
 import { VenueLink } from './VenueLink';
+import { getMatchTitle } from '../../utils/match';
 
 interface MatchStatColumn {
   label: string;
@@ -44,7 +45,7 @@ export const MatchStatModal: React.FC<MatchStatModalProps> = ({
               className="flex flex-wrap items-center gap-4 p-4 rounded-xl bg-white/3 border border-white/5"
             >
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-semibold text-white truncate">vs {row.match.opponent}</p>
+                <p className="text-sm font-semibold text-white truncate">{getMatchTitle(row.match)}</p>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
                   <span className="flex items-center gap-1 text-xs text-white/50">
                     <Calendar className="w-3 h-3 text-blue-400" />

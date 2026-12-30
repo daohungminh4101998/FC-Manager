@@ -104,6 +104,22 @@ Chọn một buổi tối không có trận. Tới hết bước 6, app cũ vẫ
 
 Ai đang mở sẵn app cũ sẽ gặp lỗi sau bước 7 cho tới khi tải lại trang.
 
+## Thêm loại trận "Nội bộ"
+
+File `07` không phụ thuộc file `06`, chạy trước hay sau `06` đều được.
+
+1. **Sao lưu**: chạy workflow "Supabase Auto Backup".
+2. **Chạy `sql/07_match_type.sql`.** App cũ vẫn chạy bình thường sau bước này.
+3. **Merge vào `main`.** Không merge trước bước 2: app mới sẽ không thêm được trận vì chưa có cột `match_type`.
+
+App không cho đổi loại trận sau khi tạo. Muốn đổi một trận cũ sang nội bộ mà giữ điểm danh và bàn thắng thì chạy lệnh dưới, kết quả của trận đó sẽ bị xóa:
+
+```sql
+update public.matches set match_type = 'Internal', opponent = 'Trận nội bộ', result = null where id = '<id trận>';
+```
+
+Quay lại: chỉ cần revert code, giữ cột này không ảnh hưởng app cũ. Muốn bỏ hẳn cột thì revert code trước, rồi chạy `rollback/F_remove_match_type.sql`.
+
 ## Quay lại
 
 | Lỗi xảy ra khi | Cách làm |
@@ -129,6 +145,7 @@ App ngừng hoạt động trong lúc làm. Dùng được cho cả project Supa
 3. Chạy lại `sql/04_auth_expand.sql`.
 4. Chạy `node scripts/migrate-accounts.mjs`. Người đã có mật khẩu trong backup giữ nguyên mật khẩu; ai chưa có thì được cấp mật khẩu tạm.
 5. Chạy lại `sql/05_auth_enforce.sql`. Project trống thì phải làm cả bước 3 và 4 của phần trên.
+6. Chạy lại `sql/07_match_type.sql`. Bắt buộc khi file backup được tạo trước lúc chạy `07`; chạy thừa cũng không sao.
 
 ## Việc thường gặp
 

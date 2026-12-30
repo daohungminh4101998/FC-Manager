@@ -4,6 +4,7 @@ import type { Player, Match } from '../../types';
 import dayjs from 'dayjs';
 import 'dayjs/locale/vi';
 import { VenueLink } from './VenueLink';
+import { getMatchTitle } from '../../utils/match';
 
 dayjs.locale('vi');
 
@@ -192,7 +193,7 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
                       <div className="flex items-center gap-2 mb-1">
                         <Trophy className="w-3.5 h-3.5 text-white/30 shrink-0" />
                         <p className="text-sm font-semibold text-white truncate">
-                          vs {detail.match.opponent}
+                          {getMatchTitle(detail.match)}
                         </p>
                         {/* "Cả hai" badge */}
                         {detail.goals > 0 && detail.assists > 0 && (

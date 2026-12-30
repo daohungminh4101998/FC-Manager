@@ -13,6 +13,7 @@ import { VenueLink } from "../components/ui/VenueLink";
 import { Input, Select } from "../components/ui/FormControls";
 import { useToast } from "../contexts/ToastContext";
 import { useTeamId } from "../contexts/TeamContext";
+import { getMatchTitle } from "../utils/match";
 import dayjs from "dayjs";
 
 type PositionVariant = "amber" | "blue" | "emerald" | "red";
@@ -226,7 +227,7 @@ export const PerformancePage: React.FC = () => {
           >
             {matches.map((m) => (
               <option key={m.id} value={m.id}>
-                vs {m.opponent} — {dayjs(m.date).format("DD/MM/YYYY")}
+                {getMatchTitle(m)} — {dayjs(m.date).format("DD/MM/YYYY")}
               </option>
             ))}
           </select>

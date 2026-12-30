@@ -20,8 +20,12 @@ export type PlayerFormData = Omit<Player, 'id' | 'createdAt' | 'isActive'>;
 // =====================
 export type MatchResult = 'Win' | 'Draw' | 'Loss';
 
+/** 'Internal': the team splits up and plays itself, so there is never a result. */
+export type MatchType = 'Normal' | 'Internal';
+
 export interface Match {
   id: string;
+  type: MatchType;
   opponent: string;
   date: string;
   venue: string;
@@ -33,6 +37,9 @@ export interface Match {
 }
 
 export type MatchFormData = Omit<Match, 'id' | 'createdAt'>;
+
+/** The type is chosen when the match is created and never changes after that. */
+export type MatchUpdateData = Omit<MatchFormData, 'type'>;
 
 // =====================
 // Attendance Types

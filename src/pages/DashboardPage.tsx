@@ -11,6 +11,7 @@ import { useToast } from '../contexts/ToastContext';
 import { useTeamId } from '../contexts/TeamContext';
 import { Badge } from '../components/ui/Badge';
 import { VenueLink } from '../components/ui/VenueLink';
+import { getMatchTitle } from '../utils/match';
 
 type BadgeVariant = 'emerald' | 'blue' | 'amber' | 'red' | 'purple' | 'gray';
 
@@ -267,8 +268,10 @@ export const DashboardPage: React.FC = () => {
                 <h3 className="text-sm font-semibold text-white">Trận tiếp theo</h3>
               </div>
               <div className="text-center py-3">
-                <p className="text-xs text-white/40 mb-1">VS</p>
-                <p className="text-xl font-bold text-white mb-2">{nextMatch.opponent}</p>
+                {nextMatch.type !== 'Internal' && <p className="text-xs text-white/40 mb-1">VS</p>}
+                <p className="text-xl font-bold text-white mb-2">
+                  {nextMatch.type === 'Internal' ? getMatchTitle(nextMatch) : nextMatch.opponent}
+                </p>
                 <div className="space-y-1">
                   <p className="text-sm text-emerald-400 font-medium">
                     📅 {dayjs(nextMatch.date).format('DD/MM/YYYY')}
@@ -376,8 +379,9 @@ export const DashboardPage: React.FC = () => {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <p className="text-sm font-medium text-white truncate">
-                        vs {match.opponent}
+                        {getMatchTitle(match)}
                       </p>
+                      {match.type === 'Internal' && <Badge variant="blue" size="sm">Nội bộ</Badge>}
                       {match.result && (
                         <Badge variant={resultMeta[match.result].variant} size="sm">
                           {resultMeta[match.result].label}
