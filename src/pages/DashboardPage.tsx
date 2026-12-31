@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Users, Calendar, Goal, Handshake, TrendingUp, ChevronRight, Trophy, Activity, Flame } from 'lucide-react';
+import { Users, Calendar, Goal, Handshake, ChevronRight, Trophy, Activity, Flame, CircleDollarSign, ClipboardList } from 'lucide-react';
 import { playerService } from '../services/playerService';
 import { matchService } from '../services/matchService';
 import { performanceService } from '../services/performanceService';
-import { contributionService } from '../services/contributionService';
-import type { Player, Match, MatchResult } from '../types';
+import { fundService } from '../services/fundService';
+import { FundTotals } from '../components/contributions/FundTotals';
+import type { FundSummary, Player, Match, MatchResult } from '../types';
 import dayjs from 'dayjs';
 import { useToast } from '../contexts/ToastContext';
 import { useTeamId } from '../contexts/TeamContext';
@@ -21,6 +22,10 @@ const resultMeta: Record<MatchResult, { label: string; variant: BadgeVariant }> 
   Loss: { label: 'Thua', variant: 'red' },
 };
 
+const cardClass = 'bg-gray-900/60 border border-white/10 rounded-2xl p-4';
+const cardHeaderClass = 'flex items-center justify-between gap-3 mb-3 sm:mb-4';
+const moreLinkClass = 'text-xs text-emerald-400 hover:text-emerald-300 whitespace-nowrap';
+
 interface StatsCard {
   label: string;
   value: number;
@@ -29,17 +34,6 @@ interface StatsCard {
   bg: string;
   border: string;
   to: string;
-}
-
-interface ContributionSummary {
-  totalDue: number;
-  totalPaid: number;
-  remaining: number;
-  paidCount: number;
-  partialCount: number;
-  unpaidCount: number;
-  exemptCount: number;
-  playerCount: number;
 }
 
 export const DashboardPage: React.FC = () => {
@@ -52,12 +46,22 @@ export const DashboardPage: React.FC = () => {
   const [players, setPlayers] = useState<Player[]>([]);
   const [matches, setMatches] = useState<Match[]>([]);
   const [loading, setLoading] = useState(true);
-  const [contributionSummary, setContributionSummary] = useState<ContributionSummary | null>(null);
-  const [, setContributionLoading] = useState(false);
+  const [fundSummary, setFundSummary] = useState<FundSummary | null>(null);
   const { addToast } = useToast();
   const teamId = useTeamId();
 
   useEffect(() => {
+    // Loaded together with the rest so it doesn't push the page down later. It handles its own
+    // error: the rest still shows without it.
+    const loadFundSummary = async () => {
+      try {
+        setFundSummary(await fundService.getSummary(teamId));
+      } catch (err) {
+        console.error('Failed to load fund summary', err);
+        addToast('Không thể tải số quỹ của đội!', 'error');
+      }
+    };
+
     const load = async () => {
       try {
         setLoading(true);
@@ -65,6 +69,7 @@ export const DashboardPage: React.FC = () => {
           playerService.getActive(teamId),
           matchService.getAll(teamId),
           performanceService.getAllPerformances(teamId),
+          loadFundSummary(),
         ]);
 
         const totalGoals = perfs.reduce((sum, p) => sum + p.goals, 0);
@@ -87,29 +92,6 @@ export const DashboardPage: React.FC = () => {
     };
 
     load();
-
-    // Load contribution summary (latest contribution)
-    const loadContributionSummary = async () => {
-      setContributionLoading(true);
-      try {
-        const contributions = await contributionService.getAll(teamId);
-        if (contributions.length > 0) {
-          const latest = contributions[0]; // already sorted descending by created_at in service
-          const summary = await contributionService.getSummary(latest.id);
-          setContributionSummary(summary);
-        } else {
-          setContributionSummary(null);
-        }
-      } catch (err) {
-        console.error('Failed to load contribution summary', err);
-        addToast('Không thể tải dữ liệu quỹ đóng góp!', 'error');
-        setContributionSummary(null);
-      } finally {
-        setContributionLoading(false);
-      }
-    };
-
-    loadContributionSummary();
   }, [teamId]);
 
   const statCards: StatsCard[] = [
@@ -168,145 +150,115 @@ export const DashboardPage: React.FC = () => {
   const last5Results = matchesWithResult.slice(0, 5);
 
   return (
-    <div className="space-y-6">
-      {/* Greeting */}
-      <div className="bg-gradient-to-r from-emerald-500/10 to-green-500/5 border border-emerald-500/15 rounded-2xl p-4 sm:p-6">
-        <div className="flex items-center gap-3 sm:gap-4">
-          <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-emerald-400 to-green-600 flex items-center justify-center shadow-lg shadow-emerald-500/20 shrink-0">
-            <Trophy className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
-          </div>
-          <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold text-white">
-              Chào mừng đến FC Manager! ⚽
-            </h2>
-            <p className="text-white/50 text-xs sm:text-sm mt-0.5">
-              {dayjs().format('dddd, DD/MM/YYYY')}
-            </p>
-          </div>
+    <div className="space-y-4 sm:space-y-5">
+      {/* Greeting. The date is only here where the header has no room for it. */}
+      <div className="flex items-center gap-3 p-4 bg-linear-to-r from-emerald-500/10 to-green-500/5 border border-emerald-500/15 rounded-2xl">
+        <div className="w-8 h-8 rounded-xl bg-linear-to-br from-emerald-400 to-green-600 flex items-center justify-center shrink-0">
+          <Trophy className="w-4 h-4 text-white" />
+        </div>
+        <div className="min-w-0">
+          <h2 className="text-sm sm:text-base font-semibold text-white">Chào mừng đến FC Manager! ⚽</h2>
+          <p className="sm:hidden text-white/50 text-xs">{dayjs().format('dddd, DD/MM/YYYY')}</p>
         </div>
       </div>
 
-      {/* Contribution Summary Card */}
-      {contributionSummary !== null && (
-        <div className="bg-gray-900/60 border border-white/10 rounded-2xl p-4 sm:p-6">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <Goal className="w-4 h-4 text-emerald-400" />
-              <h3 className="text-sm font-semibold text-white">Tổng quỹ đóng góp</h3>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 gap-4 text-white">
-            <div className="flex flex-col xs:flex-row gap-3 xs:gap-4 p-3 bg-gray-800/50 rounded-xl">
-              <div className="flex-1 min-w-0">
-                <p className="text-xs text-white/40">Tổng cần thu</p>
-                <p className="text-lg font-bold truncate">{contributionSummary.totalDue.toLocaleString()} vnđ</p>
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs text-white/40">Tổng đã thu</p>
-                <p className="text-lg font-bold text-emerald-400 truncate">{contributionSummary.totalPaid.toLocaleString()} vnđ</p>
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs text-white/40">Còn thiếu</p>
-                <p className="text-lg font-bold text-red-400 truncate">{contributionSummary.remaining.toLocaleString()} vnđ</p>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3 text-xs text-white/50">
-              <div>
-                <p>Đã đóng:</p>
-                <p className="font-medium">{contributionSummary.paidCount} người</p>
-              </div>
-              <div>
-                <p>Đóng một phần:</p>
-                <p className="font-medium">{contributionSummary.partialCount} người</p>
-              </div>
-              <div>
-                <p>Chưa đóng:</p>
-                <p className="font-medium">{contributionSummary.unpaidCount} người</p>
-              </div>
-              <div>
-                <p>Miễn giảm:</p>
-                <p className="font-medium">{contributionSummary.exemptCount} người</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         {statCards.map((card) => {
           const Icon = card.icon;
           return (
             <Link
               key={card.label}
               to={card.to}
-              className={`group flex items-center gap-4 p-5 rounded-2xl border ${card.bg} ${card.border}
+              className={`group flex items-center gap-3 sm:gap-4 p-3 sm:p-4 rounded-2xl border ${card.bg} ${card.border}
                 hover:scale-[1.02] transition-all duration-200 cursor-pointer`}
             >
               <div
-                className={`w-12 h-12 rounded-xl ${card.bg} ${card.border} border flex items-center justify-center`}
+                className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl ${card.bg} ${card.border} border flex items-center justify-center shrink-0`}
               >
-                <Icon className={`w-6 h-6 ${card.color}`} />
+                <Icon className={`w-5 h-5 ${card.color}`} />
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-3xl font-bold text-white">{card.value}</p>
-                <p className="text-xs text-white/50 mt-0.5">{card.label}</p>
+                <p className="text-2xl sm:text-3xl leading-tight font-bold text-white">{card.value}</p>
+                <p className="text-xs text-white/50">{card.label}</p>
               </div>
-              <ChevronRight className="w-4 h-4 text-white/20 group-hover:text-white/50 transition-colors" />
+              <ChevronRight className="hidden sm:block w-4 h-4 text-white/20 group-hover:text-white/50 transition-colors" />
             </Link>
           );
         })}
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        {/* Upcoming Match */}
-        <div className="xl:col-span-1 space-y-4">
-          {nextMatch && (
-            <div className="bg-gray-900/60 border border-white/10 rounded-2xl p-5">
-              <div className="flex items-center gap-2 mb-4">
+      {/* Team fund */}
+      {fundSummary && (
+        <div className={cardClass}>
+          <div className={cardHeaderClass}>
+            <div className="flex items-center gap-2">
+              <CircleDollarSign className="w-4 h-4 text-emerald-400" />
+              <h3 className="text-sm font-semibold text-white">Quỹ của đội</h3>
+            </div>
+            <Link to="/contributions" className={moreLinkClass}>
+              Xem chi tiết
+            </Link>
+          </div>
+          <FundTotals summary={fundSummary} flat />
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 sm:gap-5">
+        {/* As tall as the recent matches beside it: the next match takes up what is left. */}
+        <div className="flex flex-col gap-4 sm:gap-5">
+          {/* Upcoming Match */}
+          <div className={`${cardClass} flex-1 flex flex-col`}>
+            <div className={cardHeaderClass}>
+              <div className="flex items-center gap-2">
                 <Activity className="w-4 h-4 text-emerald-400" />
                 <h3 className="text-sm font-semibold text-white">Trận tiếp theo</h3>
               </div>
-              <div className="text-center py-3">
-                {nextMatch.type !== 'Internal' && <p className="text-xs text-white/40 mb-1">VS</p>}
-                <p className="text-xl font-bold text-white mb-2">
-                  {nextMatch.type === 'Internal' ? getMatchTitle(nextMatch) : nextMatch.opponent}
-                </p>
-                <div className="space-y-1">
-                  <p className="text-sm text-emerald-400 font-medium">
-                    📅 {dayjs(nextMatch.date).format('DD/MM/YYYY')}
-                  </p>
-                  <p className="text-xs text-white/50">
-                    📍 <VenueLink venue={nextMatch.venue} locationUrl={nextMatch.locationUrl} />
-                  </p>
-                </div>
-                {nextMatch.note && (
-                  <p className="text-xs text-white/30 mt-2 italic">{nextMatch.note}</p>
-                )}
-              </div>
-              <Link
-                to={`/attendance`}
-                className="mt-3 w-full flex items-center justify-center gap-2 py-2 rounded-xl
-                  bg-emerald-500/15 border border-emerald-500/20 text-emerald-400 text-sm font-medium
-                  hover:bg-emerald-500/25 transition-colors"
-              >
-                Điểm danh ngay
-              </Link>
             </div>
-          )}
+            {nextMatch ? (
+              <>
+                <div className="flex-1 flex flex-col items-center justify-center text-center py-2">
+                  {nextMatch.type !== 'Internal' && <p className="text-xs text-white/40 mb-1">VS</p>}
+                  <p className="text-xl font-bold text-white mb-2">
+                    {nextMatch.type === 'Internal' ? getMatchTitle(nextMatch) : nextMatch.opponent}
+                  </p>
+                  <div className="space-y-1">
+                    <p className="text-sm text-emerald-400 font-medium">
+                      📅 {dayjs(nextMatch.date).format('DD/MM/YYYY')}
+                    </p>
+                    <p className="text-xs text-white/50">
+                      📍 <VenueLink venue={nextMatch.venue} locationUrl={nextMatch.locationUrl} />
+                    </p>
+                  </div>
+                  {nextMatch.note && <p className="text-xs text-white/30 mt-2 italic">{nextMatch.note}</p>}
+                </div>
+                <Link
+                  to={`/attendance`}
+                  className="mt-3 w-full flex items-center justify-center gap-2 py-2 rounded-xl
+                    bg-emerald-500/15 border border-emerald-500/20 text-emerald-400 text-sm font-medium
+                    hover:bg-emerald-500/25 transition-colors"
+                >
+                  Điểm danh ngay
+                </Link>
+              </>
+            ) : (
+              <p className="flex-1 flex items-center justify-center py-6 text-white/30 text-sm">Chưa có lịch trận sắp tới</p>
+            )}
+          </div>
 
           {/* Recent Form */}
           {matchesWithResult.length > 0 && (
-            <div className="bg-gray-900/60 border border-white/10 rounded-2xl p-5">
-              <div className="flex items-center gap-2 mb-4">
-                <Flame className="w-4 h-4 text-red-400" />
-                <h3 className="text-sm font-semibold text-white">Phong độ gần đây</h3>
+            <div className={cardClass}>
+              <div className={cardHeaderClass}>
+                <div className="flex items-center gap-2">
+                  <Flame className="w-4 h-4 text-red-400" />
+                  <h3 className="text-sm font-semibold text-white">Phong độ gần đây</h3>
+                </div>
+                <p className="text-xs text-white/40">
+                  Tỷ lệ thắng <span className="ml-1 text-base font-bold text-emerald-400">{winRate}%</span>
+                </p>
               </div>
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-xs text-white/40">Tỷ lệ thắng</span>
-                <span className="text-lg font-bold text-emerald-400">{winRate}%</span>
-              </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {last5Results.map((m) => (
                   <Badge key={m.id} variant={resultMeta[m.result!].variant} size="sm">
                     {resultMeta[m.result!].label}
@@ -315,58 +267,29 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
           )}
-
-          {/* Top Players */}
-          <div className="bg-gray-900/60 border border-white/10 rounded-2xl p-5">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-amber-400" />
-                <h3 className="text-sm font-semibold text-white">Cầu thủ</h3>
-              </div>
-              <Link to="/players" className="text-xs text-emerald-400 hover:text-emerald-300">
-                Xem tất cả
-              </Link>
-            </div>
-            <div className="space-y-2">
-              {players.slice(0, 6).map((p, i) => (
-                <div key={p.id} className="flex items-center gap-3 py-2">
-                  <span className="text-xs text-white/30 w-4">{i + 1}</span>
-                  <div className="w-7 h-7 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center">
-                    <span className="text-xs font-bold text-emerald-400">
-                      {p.jerseyNumber}
-                    </span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm text-white truncate">{p.name}</p>
-                    <p className="text-xs text-white/40">{p.position}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
         </div>
 
         {/* Recent Matches */}
-        <div className="xl:col-span-2 bg-gray-900/60 border border-white/10 rounded-2xl p-5">
-          <div className="flex items-center justify-between mb-4">
+        <div className={`${cardClass} xl:col-span-2 flex flex-col`}>
+          <div className={cardHeaderClass}>
             <div className="flex items-center gap-2">
               <Calendar className="w-4 h-4 text-blue-400" />
               <h3 className="text-sm font-semibold text-white">Trận đã đấu</h3>
             </div>
-            <Link to="/matches" className="text-xs text-emerald-400 hover:text-emerald-300">
+            <Link to="/matches" className={moreLinkClass}>
               Xem tất cả
             </Link>
           </div>
           {recentMatches.length === 0 ? (
-            <div className="flex items-center justify-center py-10 text-white/30 text-sm">
+            <div className="flex-1 flex items-center justify-center py-6 text-white/30 text-sm">
               Chưa có trận đấu nào
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {recentMatches.map((match) => (
                 <div
                   key={match.id}
-                  className="flex items-center gap-4 p-4 rounded-xl bg-white/3 border border-white/5 hover:border-white/10 transition-colors"
+                  className="flex items-center gap-3 sm:gap-4 p-3 rounded-xl bg-white/3 border border-white/5 hover:border-white/10 transition-colors"
                 >
                   <div className="w-10 h-10 rounded-xl bg-blue-500/10 border border-blue-500/20 flex flex-col items-center justify-center shrink-0">
                     <span className="text-xs font-bold text-blue-400 leading-none">
@@ -378,9 +301,7 @@ export const DashboardPage: React.FC = () => {
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <p className="text-sm font-medium text-white truncate">
-                        {getMatchTitle(match)}
-                      </p>
+                      <p className="text-sm font-medium text-white truncate">{getMatchTitle(match)}</p>
                       {match.type === 'Internal' && <Badge variant="blue" size="sm">Nội bộ</Badge>}
                       {match.result && (
                         <Badge variant={resultMeta[match.result].variant} size="sm">
@@ -394,15 +315,48 @@ export const DashboardPage: React.FC = () => {
                   </div>
                   <Link
                     to={`/attendance`}
-                    className="text-xs text-emerald-400 hover:text-emerald-300 whitespace-nowrap"
+                    title="Xem điểm danh"
+                    aria-label="Xem điểm danh"
+                    className="shrink-0 flex items-center justify-center w-9 h-9 sm:w-auto sm:h-auto rounded-lg text-xs text-emerald-400 hover:text-emerald-300 whitespace-nowrap"
                   >
-                    Xem điểm danh
+                    <ClipboardList className="w-4 h-4 sm:hidden" />
+                    <span className="hidden sm:inline">Xem điểm danh</span>
                   </Link>
                 </div>
               ))}
             </div>
           )}
         </div>
+      </div>
+
+      {/* Players */}
+      <div className={cardClass}>
+        <div className={cardHeaderClass}>
+          <div className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-amber-400" />
+            <h3 className="text-sm font-semibold text-white">Cầu thủ</h3>
+          </div>
+          <Link to="/players" className={moreLinkClass}>
+            Xem tất cả
+          </Link>
+        </div>
+        {players.length === 0 ? (
+          <p className="py-6 text-center text-white/30 text-sm">Chưa có cầu thủ nào</p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
+            {players.slice(0, 6).map((p) => (
+              <div key={p.id} className="flex items-center gap-3 p-2.5 rounded-xl bg-white/3 border border-white/5">
+                <div className="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center shrink-0">
+                  <span className="text-xs font-bold text-emerald-400">{p.jerseyNumber}</span>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm text-white truncate">{p.name}</p>
+                  <p className="text-xs text-white/40">{p.position}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

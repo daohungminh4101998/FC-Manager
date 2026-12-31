@@ -3,6 +3,7 @@ import { ImagePlus, Trash2 } from 'lucide-react';
 import type { ImageChange } from '../../types';
 import { getImageProblem, IMAGE_ACCEPT } from '../../utils/image';
 import { Button } from './Button';
+import { useFileDrop } from './useFileDrop';
 
 interface ImagePickerProps {
   label: string;
@@ -16,8 +17,6 @@ interface ImagePickerProps {
   renderPreview: (url: string | null) => React.ReactNode;
   disabled?: boolean;
 }
-
-const hasFiles = (e: { dataTransfer: DataTransfer | null }) => !!e.dataTransfer?.types.includes('Files');
 
 /**
  * Picks, replaces or removes one optional image, by button or by dropping a file on it.
@@ -35,7 +34,6 @@ export const ImagePicker: React.FC<ImagePickerProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const [fileUrl, setFileUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isDragOver, setIsDragOver] = useState(false);
 
   useEffect(() => {
     if (!value) return;
@@ -46,21 +44,6 @@ export const ImagePicker: React.FC<ImagePickerProps> = ({
       URL.revokeObjectURL(url);
     };
   }, [value]);
-
-  // A file dropped next to the picker would make the browser open it and lose the whole form.
-  useEffect(() => {
-    const refuseFiles = (e: DragEvent) => {
-      if (e.defaultPrevented || !hasFiles(e)) return;
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
-    };
-    window.addEventListener('dragover', refuseFiles);
-    window.addEventListener('drop', refuseFiles);
-    return () => {
-      window.removeEventListener('dragover', refuseFiles);
-      window.removeEventListener('drop', refuseFiles);
-    };
-  }, []);
 
   const pickFile = (file: File) => {
     const problem = getImageProblem(file);
@@ -75,26 +58,10 @@ export const ImagePicker: React.FC<ImagePickerProps> = ({
     if (file) pickFile(file);
   };
 
-  const handleDragOver = (e: React.DragEvent) => {
-    if (disabled || !hasFiles(e)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
-    setIsDragOver(true);
-  };
-
-  const handleDragLeave = (e: React.DragEvent) => {
-    // Also fires when moving onto something inside the picker.
-    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setIsDragOver(false);
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    setIsDragOver(false);
-    if (disabled || !hasFiles(e)) return;
-    e.preventDefault();
-    const { files } = e.dataTransfer;
+  const { canDrop, dropProps } = useFileDrop((files) => {
     if (files.length > 1) setError('Chỉ thả một ảnh thôi.');
-    else if (files[0]) pickFile(files[0]);
-  };
+    else pickFile(files[0]);
+  }, disabled);
 
   const handleRemove = () => {
     setError(null);
@@ -103,15 +70,12 @@ export const ImagePicker: React.FC<ImagePickerProps> = ({
 
   const hasImage = value ? true : value === undefined && hasSaved;
   const url = value ? fileUrl : hasImage ? savedUrl : null;
-  const canDrop = isDragOver && !disabled;
 
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-sm font-medium text-white/80">{label}</span>
       <div
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
+        {...dropProps}
         className={`flex items-center gap-3 p-3 rounded-xl border border-dashed transition-colors duration-200
           ${canDrop ? 'border-emerald-500 bg-emerald-500/10' : 'border-white/15'}`}
       >

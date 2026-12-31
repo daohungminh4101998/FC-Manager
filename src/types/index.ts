@@ -175,6 +175,110 @@ export interface PaymentFormData {
 }
 
 // =====================
+// Fund Types (expenses, export, import)
+// =====================
+/** Money spent from the team's fund. It belongs to the team, not to one contribution. */
+export interface Expense {
+  id: string;
+  description: string;
+  amount: number;
+  method: PaymentMethod;
+  spentAt: string; // YYYY-MM-DD
+  note: string | null;
+  /** File in the private "payment-proofs" bucket. */
+  receiptPath: string | null;
+  createdAt: string;
+}
+
+export interface ExpenseFormData {
+  description: string;
+  amount: number;
+  method: PaymentMethod;
+  spentAt: string; // YYYY-MM-DD
+  note: string;
+}
+
+export interface FundSummary {
+  /** Only money actually received, never what is still owed. */
+  totalPaid: number;
+  totalSpent: number;
+  balance: number;
+}
+
+/**
+ * All fund data of one team, as the database exports and imports it
+ * (supabase/sql/12_fund_expenses.sql). Dates are YYYY-MM-DD and times YYYY-MM-DD HH:MM:SS, both
+ * in Vietnamese time.
+ */
+export interface FundData {
+  teamId: string;
+  contributions: {
+    id: string;
+    name: string;
+    defaultAmount: number;
+    dueDate: string | null;
+    description: string | null;
+    createdAt: string;
+  }[];
+  /** One row per person per contribution, whether they have paid or not. */
+  players: {
+    id: string;
+    contributionId: string;
+    playerId: string;
+    name: string;
+    jerseyNumber: number;
+    position: string;
+    amountDue: number;
+    status: ContributionPaymentStatus;
+  }[];
+  payments: {
+    id: string;
+    contributionPlayerId: string;
+    amount: number;
+    method: string;
+    paidAt: string;
+    note: string | null;
+    createdAt: string;
+  }[];
+  expenses: {
+    id: string;
+    description: string;
+    amount: number;
+    method: string;
+    spentAt: string;
+    note: string | null;
+    createdAt: string;
+  }[];
+}
+
+export interface FundExport extends FundData {
+  teamName: string;
+  exportedAt: string;
+}
+
+/** Fund data read from a file. Every row knows its line, so the database can point at it. */
+export type FundImport = {
+  [K in keyof FundData]: FundData[K] extends (infer Row)[] ? (Row & { line: number })[] : FundData[K];
+};
+
+export interface FundFileError {
+  /** Row number as Excel shows it. null when the whole file is the problem. */
+  line: number | null;
+  message: string;
+}
+
+/** What an import would add. Every total is worked out from the rows, not taken from the file. */
+export interface FundImportPreview extends FundSummary {
+  errors: FundFileError[];
+  contributionCount: number;
+  playerCount: number;
+  paymentCount: number;
+  expenseCount: number;
+  /** Players no longer in the app, who will be created again, deactivated. */
+  newPlayers: string[];
+}
+
+// =====================
 // Auth Types
 // =====================
 // 'User' is legacy: the DB enum still has it (pre-existing rows may use it),

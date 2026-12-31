@@ -63,6 +63,7 @@ async function loadSampleData({ url, secretKey }) {
   sqlFile('supabase/sql/09_contributions_admin_only.sql');
   sqlFile('supabase/sql/10_contribution_transaction_edit.sql');
   sqlFile('supabase/sql/11_images.sql');
+  sqlFile('supabase/sql/12_fund_expenses.sql');
 
   // Mật khẩu tạm ngẫu nhiên bất tiện khi thử: dùng chung một mật khẩu, vẫn bắt đổi như thật.
   const db = createClient(url, secretKey, { auth: { persistSession: false, autoRefreshToken: false } });

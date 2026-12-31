@@ -327,32 +327,4 @@ export const contributionService = {
 
     return (transactionData ?? []).map(mapTransactionRow);
   },
-
-  // Get summary stats for a contribution
-  getSummary: async (contributionId: string) => {
-    const { data: players, error } = await supabaseClient
-      .from('contribution_players')
-      .select('amount_due, amount_paid, status')
-      .eq('contribution_id', contributionId);
-
-    if (error) throw error;
-
-    const totalDue = players?.reduce((sum, p) => sum + (p.amount_due ?? 0), 0) ?? 0;
-    const totalPaid = players?.reduce((sum, p) => sum + (p.amount_paid ?? 0), 0) ?? 0;
-    const paidCount = players?.filter((p) => p.status === 'paid').length ?? 0;
-    const partialCount = players?.filter((p) => p.status === 'partial').length ?? 0;
-    const unpaidCount = players?.filter((p) => p.status === 'unpaid').length ?? 0;
-    const exemptCount = players?.filter((p) => p.status === 'exempt').length ?? 0;
-
-    return {
-      totalDue,
-      totalPaid,
-      remaining: totalDue - totalPaid,
-      paidCount,
-      partialCount,
-      unpaidCount,
-      exemptCount,
-      playerCount: players?.length ?? 0,
-    };
-  },
 };

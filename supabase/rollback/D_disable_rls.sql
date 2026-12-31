@@ -3,7 +3,8 @@
 -- Dùng khi sau file 05 có màn hình thiếu dữ liệu hoặc không lưu được vì policy sai.
 -- Người chưa đăng nhập vẫn không vào được gì, nhưng MỌI NGƯỜI ĐÃ ĐĂNG NHẬP đọc và sửa
 -- được dữ liệu của mọi đội: chỉ để tạm. Sửa policy trong file 04 (đóng quỹ: file 09),
--- chạy lại 04, 05, 08 rồi 09 là RLS bật trở lại. Xem supabase/README.md.
+-- chạy lại 04, 05, 08, 09, 11 rồi 12 là RLS bật trở lại. Khoản chi (file 12) không bị mở ra.
+-- Xem supabase/README.md.
 
 begin;
 
