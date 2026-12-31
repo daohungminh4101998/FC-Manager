@@ -5,6 +5,7 @@
 // CHỈ chạy trên Supabase local, vì nó tạo và xóa dữ liệu. Bật trước bằng: npm run dev --localhosttest
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import { buildFundCsv, parseFundCsv } from '../src/utils/fundCsv.ts';
 import { usernameToEmail } from '../supabase/functions/_shared/usernameEmail.ts';
 import { getLocalSupabase, sql } from './local-db.mjs';
 
@@ -38,7 +39,7 @@ function check(name, actual, expected) {
 }
 
 // ---------------------------------------------------------------
-// Dữ liệu thử: hai đội, mỗi đội đủ mọi loại dữ liệu và tài khoản.
+// Dữ liệu thử: mỗi đội đủ mọi loại dữ liệu và tài khoản. Đội C chỉ dùng cho phần 9.
 // ---------------------------------------------------------------
 const insertOne = (table, row) => must(db.from(table).insert(row).select().single());
 
@@ -65,6 +66,7 @@ async function createTeam(letter) {
   const row = { match_id: played.id, player_id: mate.id };
   await Promise.all([
     insertOne('contribution_transactions', { contribution_id: due.id, amount: 1, method: 'cash', paid_at: '2026-01-01' }),
+    insertOne('expenses', { team_id: team.id, description: 'sân', amount: 1, method: 'cash', spent_at: '2026-01-01' }),
     insertOne('attendance_records', { ...row, status: 'present' }),
     insertOne('match_performances', { ...row, goals: 1 }),
     insertOne('goalkeeper_stats', { ...row, matches_played: 1 }),
@@ -123,6 +125,7 @@ const TABLES = {
   contributions: (t) => ({ where: ['team_id', t.id], row: { name: 'x', default_amount: 1, team_id: t.id }, set: { description: '' } }),
   contribution_players: (t) => ({ where: ['contribution_id', t.contribution.id], row: { contribution_id: t.contribution.id, player_id: t.free.id }, set: { amount_due: 1 } }),
   contribution_transactions: (t) => ({ where: ['contribution_id', t.due.id], row: { contribution_id: t.due.id, amount: 1, method: 'cash', paid_at: '2026-01-01' }, set: { note: '' } }),
+  expenses: (t) => ({ where: ['team_id', t.id], row: { description: 'x', amount: 1, method: 'cash', spent_at: '2026-01-01', team_id: t.id }, set: { note: '' } }),
 };
 
 async function checkMatrix(roles, teams) {
@@ -565,9 +568,28 @@ async function checkImages({ anon, star, mate, viewer, adminA, adminB, superAdmi
   check('adminA · xóa cầu thủ rồi dọn', await cleanupImages(adminA, AVATARS, avatarNew), 'ok');
   check('avatar của cầu thủ đã xóa cũng mất', await fileExists(AVATARS, avatarNew), false);
 
+  // Ảnh hóa đơn của khoản chi, chung bucket với ảnh chứng minh.
+  const spend = (client, team, receipt) =>
+    code(client.from('expenses').insert({ team_id: team.id, description: 'nước', amount: 1, method: 'cash', spent_at: '2026-01-01', receipt_path: receipt }).select('id'));
+  const { path: receipt } = await uploadImage(adminA, PROOFS, a.id);
+  check('adminA · khoản chi kèm ảnh', await spend(adminA, a, receipt), 1);
+  check('adminA · khoản chi trỏ sang ảnh đội B', await spend(adminA, a, proofB), '400 22023');
+  check('adminA · khoản chi với ảnh không có thật', await spend(adminA, a, `${a.id}/x.jpg`), '400 22023');
+  check('star · mở ảnh hóa đơn', await canOpen(star, PROOFS, receipt), true);
+  check('adminB · mở ảnh hóa đơn đội A', await canOpen(adminB, PROOFS, receipt), false);
+  check('adminA · dọn ảnh hóa đơn đang dùng', await cleanupImages(adminA, PROOFS, receipt), 'ok');
+  // Mỗi lần tải lên cũng dọn ảnh thừa của người đó.
+  await uploadImage(adminA, PROOFS, a.id);
+  check('ảnh hóa đơn đang dùng vẫn còn', await fileExists(PROOFS, receipt), true);
+  await must(adminA.from('expenses').delete().eq('receipt_path', receipt).select());
+  check('adminA · xóa khoản chi rồi dọn', await cleanupImages(adminA, PROOFS, receipt), 'ok');
+  check('ảnh hóa đơn đã xóa cũng mất', await fileExists(PROOFS, receipt), false);
+
   // Để checkAccountsFunction kiểm tra xóa đội là xóa ảnh.
   check('adminB · gắn avatar', await setAvatar(adminB, b.star.id, avatarB), 1);
-  b.images = [[PROOFS, proofB], [AVATARS, avatarB]];
+  const { path: receiptB } = await uploadImage(adminB, PROOFS, b.id);
+  check('adminB · khoản chi kèm ảnh', await spend(adminB, b, receiptB), 1);
+  b.images = [[PROOFS, proofB], [PROOFS, receiptB], [AVATARS, avatarB]];
 }
 
 // ---------------------------------------------------------------
@@ -641,8 +663,170 @@ async function checkAccountsFunction(clients, a, b) {
   check('superAdmin · xóa đội B', await call(superAdmin, 'deleteTeam', { teamId: b.id }), 'ok');
   check('dữ liệu đội B đã xóa', (await must(db.from('players').select('id').eq('team_id', b.id))).length, 0);
   check('nhật ký quỹ đội B đã xóa', sql(`select count(*) from private.contribution_transaction_logs where team_id = '${b.id}'`), '0');
+  check('khoản chi đội B đã xóa', sql(`select count(*) from public.expenses where team_id = '${b.id}'`), '0');
+  check('nhật ký khoản chi đội B đã xóa', sql(`select count(*) from private.expense_logs where team_id = '${b.id}'`), '0');
   check('tài khoản đội B đã xóa', (await login(b.accounts.admin.username)) === null, true);
   for (const [bucket, path] of b.images) check(`ảnh ${bucket} đội B đã xóa`, await fileExists(bucket, path), false);
+}
+
+// ---------------------------------------------------------------
+// 9. Quỹ của đội: số còn lại, khoản chi, export và import.
+// ---------------------------------------------------------------
+async function checkFund({ anon, adminB, superAdmin }, b, c) {
+  const [adminC, starC, viewerC] = await Promise.all(
+    [c.accounts.admin, c.accounts.star, c.accounts.viewer].map((account) => login(account.username)),
+  );
+  const everyone = { anon, starC, viewerC, adminB, adminC, superAdmin };
+  const canManage = (name) => name === 'adminC' || name === 'superAdmin';
+  const answer = async (query) => {
+    const { data, error, status } = await query;
+    return error ? `${status} ${error.code}` : data;
+  };
+  const clearFund = async () => {
+    sql(`delete from public.contribution_transactions t using public.contribution_players cp, public.contributions c
+         where t.contribution_id = cp.id and cp.contribution_id = c.id and c.team_id = '${c.id}';
+         delete from public.contributions where team_id = '${c.id}';
+         delete from public.expenses where team_id = '${c.id}'`);
+  };
+  const totals = async (client) => {
+    const result = await answer(client.rpc('get_fund_summary', { p_team_id: c.id }));
+    return typeof result === 'string' ? result : `${result.totalPaid} - ${result.totalSpent} = ${result.balance}`;
+  };
+
+  // Số quỹ đổi ngay theo từng khoản đóng và khoản chi, và không tính tiền chưa đóng.
+  await clearFund();
+  check('quỹ trống', await totals(adminC), '0 - 0 = 0');
+  const { id: contributionId } = await must(adminC.from('contributions').insert({ team_id: c.id, name: 'Quỹ', default_amount: 5000000 }).select('id').single());
+  const { id: dueId } = await must(adminC.from('contribution_players').insert({ contribution_id: contributionId, player_id: c.star.id, amount_due: 5000000 }).select('id').single());
+  check('chưa ai đóng', await totals(adminC), '0 - 0 = 0');
+  const { id: paymentId } = await must(adminC.from('contribution_transactions').insert({ contribution_id: dueId, amount: 1000000, method: 'cash', paid_at: '2026-01-01' }).select('id').single());
+  const expense = { team_id: c.id, description: 'Thuê sân', amount: 300000, method: 'cash', spent_at: '2026-01-02' };
+  const { id: expenseId } = await must(adminC.from('expenses').insert(expense).select('id').single());
+  for (const [name, client] of Object.entries(everyone)) {
+    const expected = { anon: '401 42501', adminB: '0 - 0 = 0' }[name] ?? '1000000 - 300000 = 700000';
+    check(`${name} · đóng 1.000.000, chi 300.000`, await totals(client), expected);
+  }
+  await must(adminC.from('contribution_transactions').update({ amount: 200000 }).eq('id', paymentId).select());
+  check('sửa khoản đóng, quỹ âm', await totals(starC), '200000 - 300000 = -100000');
+  await must(adminC.from('contribution_transactions').update({ amount: 1000000 }).eq('id', paymentId).select());
+  await must(adminC.from('expenses').update({ amount: 400000 }).eq('id', expenseId).select());
+  check('sửa khoản chi', await totals(starC), '1000000 - 400000 = 600000');
+  const expenseLog = () =>
+    sql(`select action || ' ' || (old_data->>'amount') || ' ' || coalesce(new_data->>'amount', '-') || ' ' || changed_by_name
+         from private.expense_logs where team_id = '${c.id}' order by changed_at desc limit 1`);
+  check('nhật ký sửa khoản chi', expenseLog(), `update 300000 400000 ${c.accounts.admin.username}`);
+  for (const [name, client] of Object.entries({ anon, starC, viewerC })) {
+    const denied = `${name === 'anon' ? 401 : 403} 42501`;
+    check(`${name} · sửa khoản chi`, await answer(client.from('expenses').update({ amount: 1 }).eq('id', expenseId).select('id')), denied);
+    check(`${name} · xóa khoản chi`, await answer(client.from('expenses').delete().eq('id', expenseId).select('id')), denied);
+    check(`${name} · thêm khoản chi`, await answer(client.from('expenses').insert(expense).select('id')), denied);
+  }
+  for (const [label, wrong] of Object.entries({ 'số 0': { amount: 0 }, 'số âm': { amount: -1 }, 'số lẻ': { amount: 1.5 }, NaN: { amount: 'NaN' }, 'nội dung trống': { description: ' ' }, 'hình thức lạ': { method: 'x' } })) {
+    check(`khoản chi ${label}`, await answer(adminC.from('expenses').insert({ ...expense, ...wrong }).select('id')), '400 23514');
+  }
+  await must(adminC.from('expenses').delete().eq('id', expenseId).select());
+  check('xóa khoản chi thì quỹ về lại', await totals(starC), '1000000 - 0 = 1000000');
+  check('nhật ký xóa khoản chi', expenseLog(), `delete 400000 - ${c.accounts.admin.username}`);
+  check('adminC · đọc nhật ký qua API', !(await adminC.schema('private').from('expense_logs').select('id')).error, false);
+  await must(adminC.from('contribution_transactions').delete().eq('id', paymentId).select());
+  check('xóa khoản đóng', await totals(starC), '0 - 0 = 0');
+
+  // Dữ liệu nhiều và khó: hơn 1.000 lần đóng, tên trùng, tên như công thức, miễn giảm có tiền,
+  // đóng thừa, giao dịch 0 đồng, đợt không có người, thiếu hạn đóng, ghi chú nhiều dòng.
+  await clearFund();
+  const names = ['Nguyễn Văn An', 'nguyễn văn an ', '=HYPERLINK("http://x","y")', 'Trần, Bình "Béo"', "'Nháy", 'Đỗ Thị Ánh', ...Array.from({ length: 24 }, (_, i) => `Cầu thủ ${i}`)];
+  const players = await must(db.from('players').insert(names.map((name, i) => ({ name, jerseyNumber: 1 + (i % 9), position: 'MID', team_id: c.id, is_active: i !== 1 }))).select('id'));
+  const contributions = await must(db.from('contributions').insert([
+    { name: 'Quỹ tháng 1', default_amount: 200000, due_date: '2026-01-31', description: 'dòng 1\ndòng 2; "x"', created_at: '2026-01-01T17:30:00.123456Z' },
+    { name: 'Quỹ tháng 1', default_amount: 300000, due_date: null, description: null, created_at: '2026-02-01T00:00:00Z' },
+    { name: '-Đợt trống', default_amount: 1, due_date: '2026-03-31', description: '', created_at: '2026-03-01T00:00:00Z' },
+  ].map((row) => ({ ...row, team_id: c.id }))).select('id'));
+  const dues = await must(db.from('contribution_players').insert(
+    contributions.slice(0, 2).flatMap(({ id }, i) => players.map((p) => ({ contribution_id: id, player_id: p.id, amount_due: i ? 300000 : 200000 }))),
+  ).select('id'));
+  // Người 0 chưa đóng, người 1 miễn giảm mà không có tiền, người 2 miễn giảm sau khi đã đóng.
+  await must(db.from('contribution_transactions').insert(
+    dues.slice(2).flatMap(({ id }, i) => Array.from({ length: 20 }, (_, n) => ({
+      contribution_id: id, amount: n === 0 ? 0 : 1000 * (i + n), method: ['cash', 'bank_transfer', 'other'][n % 3],
+      paid_at: n % 4 ? `2026-01-${10 + n}` : `2026-01-${10 + n}T18:30:00Z`, note: ['', null, 'ghi chú, "x"', '+84', 'a\nb'][n % 5],
+      created_at: `2026-02-01T10:${10 + n}:30.5Z`,
+    }))),
+  ).select('id'));
+  await must(db.from('contribution_players').update({ status: 'exempt' }).in('id', [dues[1].id, dues[2].id]).select());
+  await must(db.from('expenses').insert(Array.from({ length: 30 }, (_, i) => ({ ...expense, description: `@Chi ${i}`, amount: 1 + i, note: i % 2 ? 'n' : null }))).select());
+
+  // Số liệu như app hiển thị, để so trước và sau khi khôi phục.
+  const snapshot = () => sql(`
+    select md5(string_agg(x, '|' order by x)) from (
+      select concat_ws(',', id, name, default_amount, due_date, nullif(description, ''), date_trunc('second', created_at)) as x from public.contributions where team_id = '${c.id}'
+      union all select concat_ws(',', cp.id, contribution_id, player_id, amount_due, amount_paid, status) from public.contribution_players cp join public.contributions c on c.id = contribution_id where team_id = '${c.id}'
+      union all select concat_ws(',', t.id, t.contribution_id, amount, method, (paid_at at time zone 'Asia/Ho_Chi_Minh')::date, nullif(note, ''), date_trunc('second', t.created_at)) from public.contribution_transactions t join public.contribution_players cp on cp.id = t.contribution_id join public.contributions c on c.id = cp.contribution_id where team_id = '${c.id}'
+      union all select concat_ws(',', id, description, amount, method, spent_at, note, date_trunc('second', created_at)) from public.expenses where team_id = '${c.id}'
+    ) rows`);
+  const rowCount = () => Number(sql(`select (select count(*) from public.contributions where team_id = '${c.id}') + (select count(*) from public.expenses where team_id = '${c.id}') + (select count(*) from public.players where team_id = '${c.id}')`));
+  const exportCsv = async (client) => buildFundCsv(await must(client.rpc('export_fund', { p_team_id: c.id })));
+  const run = (client, data, dryRun = false) => answer(client.rpc('import_fund', { p_team_id: c.id, p_data: data, p_dry_run: dryRun }));
+  const withoutTime = (csv) => csv.replace(/Xuất lúc,.*/, '');
+
+  for (const [name, client] of Object.entries(everyone)) {
+    const { error, status } = await client.rpc('export_fund', { p_team_id: c.id });
+    check(`${name} · export`, error ? `${status} ${error.code}` : 'ok', canManage(name) ? 'ok' : `${name === 'anon' ? 401 : 403} 42501`);
+  }
+  const [before, totalsBefore, csv] = [snapshot(), await totals(adminC), await exportCsv(adminC)];
+  const { data, errors, warnings } = parseFundCsv(csv, c.id);
+  check('file vừa export đọc lại không có lỗi', JSON.stringify([errors, warnings]), '[[],[]]');
+  check('file có đủ mọi lần đóng, không bị cắt ở 1.000', data.payments.length, (dues.length - 2) * 20);
+  check('đợt không có người cũng có trong file', data.contributions.map((x) => x.id).join(), contributions.map((x) => x.id).join());
+  const cell = ',300000,,,'; // "Mỗi người" của đợt thứ hai, sửa ở dòng cuối cùng của đợt.
+  const edited = csv.slice(0, csv.lastIndexOf(cell)) + ',300001,,,' + csv.slice(csv.lastIndexOf(cell) + cell.length);
+  check('các dòng của một đợt ghi khác nhau', parseFundCsv(edited, c.id).errors.map((e) => e.message).join(), `Cột "Mỗi người" khác với dòng ${data.contributions[1].line}, dù cùng một "Mã đợt"`);
+  check('người chưa đóng cũng có trong file', data.players.some((p) => p.id === dues[0].id && p.status === 'unpaid'), true);
+
+  check('import khi quỹ còn dữ liệu', await run(adminC, data), '400 22023');
+  check('xem trước khi quỹ còn dữ liệu', await run(adminC, data, true), '400 22023');
+  check('bị từ chối thì dữ liệu giữ nguyên', snapshot(), before);
+
+  // Mất hết dữ liệu quỹ, và một cầu thủ bị xóa hẳn sau đó.
+  await clearFund();
+  await must(db.from('players').delete().eq('id', players[5].id).select());
+  const emptyCount = rowCount();
+  for (const [name, client] of Object.entries(everyone)) {
+    if (canManage(name)) continue;
+    for (const dryRun of [true, false]) {
+      check(`${name} · import (xem trước: ${dryRun})`, await run(client, data, dryRun), `${name === 'anon' ? 401 : 403} 42501`);
+    }
+  }
+  check('adminB · import file đội C vào đội B', await answer(adminB.rpc('import_fund', { p_team_id: b.id, p_data: data, p_dry_run: false })), '400 22023');
+  const preview = await run(adminC, data, true);
+  check('xem trước: số dòng', [preview.contributionCount, preview.playerCount, preview.paymentCount, preview.expenseCount].join(), [3, 60, 1160, 30].join());
+  check('xem trước: số tổng', `${preview.totalPaid} - ${preview.totalSpent} = ${preview.balance}`, totalsBefore);
+  check('xem trước: cầu thủ sẽ tạo lại', preview.newPlayers.join(), names[5]);
+  check('bỏ trống p_dry_run cũng chỉ là xem trước', (await run(adminC, data, null)).paymentCount, 1160);
+
+  // Lỗi ở dòng cuối cùng: không dòng nào được ghi.
+  const taken = await must(db.from('expenses').select('id').eq('team_id', b.id).order('created_at').limit(1).single());
+  const last = data.expenses.at(-1);
+  const withLast = (change) => ({ ...data, expenses: [...data.expenses.slice(0, -1), { ...last, ...change }] });
+  const refused = await run(adminC, withLast({ id: taken.id }));
+  check('mã của đội khác ở dòng cuối', JSON.stringify(refused.errors), JSON.stringify([{ line: last.line, message: 'Mã khoản chi này đã được dùng ở đội khác' }]));
+  check('database từ chối dòng cuối', await run(adminC, withLast({ amount: 0 })), '400 23514');
+  check('cầu thủ của đội khác', (await run(adminC, { ...data, players: data.players.map((p) => ({ ...p, playerId: b.star.id })) })).errors.length, data.players.length);
+  check('có lỗi thì không ghi gì', rowCount(), emptyCount);
+
+  // Hai người cùng bấm import: chỉ một lần được ghi.
+  const start = Date.now();
+  const both = await Promise.all([run(adminC, data), run(superAdmin, data)]);
+  const seconds = (Date.now() - start) / 1000;
+  check('hai lần import cùng lúc', both.map((r) => (typeof r === 'string' ? r : 'ok')).sort().join(), '400 22023,ok');
+  check(`import xong trước giới hạn 8 giây của Supabase (${seconds}s)`, seconds < 6, true);
+  check('khôi phục khớp hoàn toàn', snapshot(), before);
+  check('số tổng khớp', await totals(starC), totalsBefore);
+  check('export lại giống hệt file cũ', withoutTime(await exportCsv(superAdmin)) === withoutTime(csv), true);
+  const recreated = await must(db.from('players').select('name, is_active, team_id').eq('id', players[5].id).single());
+  check('cầu thủ được tạo lại, đã vô hiệu hóa', JSON.stringify(recreated), JSON.stringify({ name: names[5], is_active: false, team_id: c.id }));
+
+  check('import cùng file lần hai', await run(adminC, data), '400 22023');
+  check('import lần hai không đổi số liệu', snapshot(), before);
 }
 
 // ---------------------------------------------------------------
@@ -650,8 +834,8 @@ const authIds = async (teamIds) => (await must(db.from('login').select('id').in(
 let teams = [];
 let superAccount;
 try {
-  teams = await Promise.all([createTeam('A'), createTeam('B')]);
-  const [a, b] = teams;
+  teams = await Promise.all([createTeam('A'), createTeam('B'), createTeam('C')]);
+  const [a, b, c] = teams;
   superAccount = await superAdminAccount();
   const clients = {
     anon: newClient(publicKey),
@@ -664,23 +848,29 @@ try {
   };
   const never = () => false;
   const only = (team) => (t) => t === team;
-  await checkMatrix(
-    [
-      { name: 'anon', client: clients.anon, canView: never, canManage: never },
-      { name: 'Player A', client: clients.star, canView: only(a), canManage: never },
-      { name: 'User A', client: clients.viewer, canView: only(a), canManage: never },
-      { name: 'Admin A', client: clients.adminA, canView: only(a), canManage: only(a) },
-      { name: 'Admin B', client: clients.adminB, canView: only(b), canManage: only(b) },
-      { name: 'SuperAdmin', client: clients.superAdmin, canView: () => true, canManage: () => true },
-    ],
-    teams,
-  );
-  await checkAccountsAndTeams(clients, a, b);
-  await checkCheckIn(clients, a, b);
-  await checkLocks(clients, a);
-  await checkPlayerProfile(clients, a, b);
-  await checkTransactions(clients, a);
-  await checkImages(clients, a, b);
+  const checkTeamsAandB = async () => {
+    await checkMatrix(
+      [
+        { name: 'anon', client: clients.anon, canView: never, canManage: never },
+        { name: 'Player A', client: clients.star, canView: only(a), canManage: never },
+        { name: 'User A', client: clients.viewer, canView: only(a), canManage: never },
+        { name: 'Admin A', client: clients.adminA, canView: only(a), canManage: only(a) },
+        { name: 'Admin B', client: clients.adminB, canView: only(b), canManage: only(b) },
+        { name: 'SuperAdmin', client: clients.superAdmin, canView: () => true, canManage: () => true },
+      ],
+      [a, b],
+    );
+    await checkAccountsAndTeams(clients, a, b);
+    await checkCheckIn(clients, a, b);
+    await checkLocks(clients, a);
+    await checkPlayerProfile(clients, a, b);
+    await checkTransactions(clients, a);
+    await checkImages(clients, a, b);
+  };
+  // Phần quỹ dùng đội riêng nên chạy cùng lúc được. checkAccountsFunction xóa đội B, phải để cuối.
+  // Một phần dừng giữa chừng thì vẫn đợi phần kia, để không dọn dữ liệu khi nó còn đang chạy.
+  const failed = (await Promise.allSettled([checkTeamsAandB(), checkFund(clients, b, c)])).find((r) => r.status === 'rejected');
+  if (failed) throw failed.reason;
   await checkAccountsFunction(clients, a, b);
 } catch (err) {
   // Quyền bị hở có thể làm hỏng dữ liệu thử giữa chừng: vẫn in những chỗ sai đã thấy.

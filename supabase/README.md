@@ -129,7 +129,7 @@ Quay lại: chỉ cần revert code, giữ cột này không ảnh hưởng app 
    - Cầu thủ đã bị vô hiệu hóa không đăng nhập được nữa, kể cả người bị vô hiệu hóa từ trước.
 3. **Merge vào `main`.** Không merge trước bước 2: cầu thủ sẽ không lưu được hồ sơ vì chưa có hàm `update_my_profile`.
 
-**Mỗi lần chạy lại `05` phải chạy lại `08` và `11`**, vì `05` thu hồi quyền gọi mọi hàm nó không biết.
+**Mỗi lần chạy lại `05` phải chạy lại `08`, `11` và `12`**, vì `05` thu hồi quyền gọi mọi hàm nó không biết.
 
 Quay lại: chỉ cần revert code, giữ các phần này không ảnh hưởng app cũ. Muốn bỏ hẳn thì revert code trước, rồi chạy `rollback/G_remove_player_self_edit.sql`.
 
@@ -140,7 +140,7 @@ File `09` chỉ đổi quyền ở database, không đụng tới dữ liệu: c
 1. **Chạy `sql/09_contributions_admin_only.sql`.**
 2. **Merge vào `main` ngay sau đó.** App mới ẩn các nút đó với cầu thủ; trong lúc chờ Vercel, app cũ vẫn hiện nút nhưng bấm vào không có tác dụng.
 
-**Mỗi lần chạy lại `04` phải chạy lại `09`**, vì `04` tạo lại quyền cũ, cho mọi thành viên ghi.
+**Mỗi lần chạy lại `04` phải chạy lại `09` và `12`**, vì `04` tạo lại quyền cũ, cho mọi thành viên ghi, và xóa quyền xem, ghi khoản chi.
 
 Quay lại: chạy `rollback/H_contributions_member_write.sql`, không cần revert code trước.
 
@@ -207,7 +207,45 @@ select * from public.get_unused_images('payment-proofs', '');
 
 Xóa file bằng tay thì dùng Supabase > Storage, không dùng SQL: SQL không xóa được file.
 
-Quay lại: chỉ cần revert code. Muốn bỏ hẳn thì revert code trước, rồi chạy `rollback/J_remove_images.sql`.
+Quay lại: chỉ cần revert code. Muốn bỏ hẳn thì revert code trước, rồi chạy `rollback/J_remove_images.sql`. Đã chạy `12` thì chạy `rollback/K_remove_expenses.sql` trước `J`.
+
+## Khoản chi, export và import quỹ
+
+File `12` chỉ thêm bảng và hàm mới, không đổi dữ liệu đang có. Ảnh hóa đơn dùng chung bucket `payment-proofs`, nên không phải deploy lại Edge Function.
+
+1. **Sao lưu**: chạy workflow "Supabase Auto Backup".
+2. **Chạy `sql/12_fund_expenses.sql`.** App cũ vẫn chạy bình thường sau bước này.
+3. **Merge vào `main`.** Không merge trước bước 2: trang Đóng quỹ sẽ không mở được vì chưa có bảng và hàm mới.
+4. **Nhập các khoản đã chi từ trước**, hoặc một khoản gộp. Chưa nhập thì "Quỹ còn lại" cao hơn tiền thật.
+5. **Bấm Export CSV** để có bản sao lưu đầu tiên. App báo ngay nếu trong file có chỗ sẽ không import lại được, thường do dữ liệu cũ bất thường. Câu lệnh này chỉ đọc, liệt kê các lần đóng như vậy (số âm, số lẻ, hình thức lạ):
+   ```sql
+   select t.name as doi, c.name as dot_thu, p.name as cau_thu, x.amount, x.method, x.paid_at
+   from public.contribution_transactions x
+   join public.contribution_players cp on cp.id = x.contribution_id
+   join public.contributions c on c.id = cp.contribution_id
+   join public.teams t on t.id = c.team_id
+   join public.players p on p.id = cp.player_id
+   where x.amount < 0 or x.amount <> trunc(x.amount)
+      or x.method is null or x.method::text not in ('cash', 'bank_transfer', 'other')
+   order by 1, 2, 3;
+   ```
+
+**Mỗi lần chạy lại `04` hoặc `05`, hoặc nạp lại backup, phải chạy lại `12`.**
+
+Về file CSV:
+
+- **Chỉ import được khi đội không còn đợt thu và khoản chi nào.** Mất một phần, ví dụ xóa nhầm một khoản chi, thì không khôi phục bằng CSV được: xem nhật ký bên dưới rồi nhập lại tay.
+- **Giữ nguyên file gốc.** Muốn chỉnh sửa thì làm trên bản sao: Excel lưu lại có thể đổi ghi chú kiểu `1/2` thành ngày mà import không nhận ra.
+- **Không commit file này.** Nó có tên và tình trạng đóng tiền của mọi người, không mã hóa, mà repo thì công khai.
+- File không có ảnh. File backup hằng ngày vẫn cần, vì CSV chỉ có dữ liệu quỹ.
+
+Xem nhật ký sửa, xóa khoản chi. Không đọc được qua app hay API. `changed_by` trống nghĩa là sửa thẳng trong Supabase:
+
+```sql
+select * from private.expense_logs order by changed_at desc;
+```
+
+Quay lại: chỉ cần revert code. Muốn bỏ hẳn thì revert code trước, rồi chạy `rollback/K_remove_expenses.sql` (**mất toàn bộ khoản chi**).
 
 ## Quay lại
 
@@ -216,7 +254,7 @@ Quay lại: chỉ cần revert code. Muốn bỏ hẳn thì revert code trước
 | Đang chạy `04`, `05` hoặc `06` | Không cần làm gì, transaction đã tự hủy |
 | Sau `04`, hoặc sau khi chuyển tài khoản | Không cần làm gì, app cũ không dùng tới các phần này |
 | Đã deploy app mới, chưa chạy `05` | Quay lại code |
-| Sau `05`, có màn hình thiếu dữ liệu hoặc không lưu được | Chạy `D`. Sửa policy trong file `04` (đóng quỹ: file `09`), chạy lại `04`, `05`, `08`, `09` rồi `11` là khóa lại |
+| Sau `05`, có màn hình thiếu dữ liệu hoặc không lưu được | Chạy `D`. Sửa policy trong file `04` (đóng quỹ: file `09`), chạy lại `04`, `05`, `08`, `09`, `11` rồi `12` là khóa lại |
 | Sau `05`, app mới hỏng nặng | Chạy `E`, rồi quay lại code |
 | Sau `06` | Không về app cũ được. Vẫn dùng được `D`; cuối cùng là nạp lại file backup |
 
@@ -239,6 +277,7 @@ App ngừng hoạt động trong lúc làm. Dùng được cho cả project Supa
 8. Chạy lại `sql/09_contributions_admin_only.sql`. Luôn bắt buộc, vì bước 3 vừa cho mọi thành viên ghi đóng quỹ trở lại.
 9. Chạy lại `sql/10_contribution_transaction_edit.sql`. Bắt buộc khi file backup được tạo trước lúc chạy `10`; chạy thừa cũng không sao.
 10. Chạy lại `sql/11_images.sql`. Luôn bắt buộc, vì quyền xem ảnh không nằm trong backup.
+11. Chạy lại `sql/12_fund_expenses.sql`. Luôn bắt buộc, vì bước 3 và 5 vừa bỏ quyền trên khoản chi và các hàm của quỹ.
 
 ## Việc thường gặp
 

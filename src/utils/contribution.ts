@@ -1,9 +1,19 @@
-import type { ContributionFormData, PaymentMethod } from '../types';
+import type { ContributionFormData, ContributionPaymentStatus, PaymentMethod } from '../types';
 
 export const methodLabels: Record<PaymentMethod, string> = {
   cash: 'Tiền mặt',
   bank_transfer: 'Chuyển khoản',
   other: 'Khác',
+};
+
+/** For a <Select>. */
+export const methodOptions = Object.entries(methodLabels).map(([value, label]) => ({ value, label }));
+
+export const statusLabels: Record<ContributionPaymentStatus, string> = {
+  paid: 'Đã đóng',
+  partial: 'Đóng một phần',
+  exempt: 'Miễn giảm',
+  unpaid: 'Chưa đóng',
 };
 
 export const formatMoney = (amount: number) => `${amount.toLocaleString()} vnđ`;

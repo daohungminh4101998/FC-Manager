@@ -87,9 +87,13 @@ Trang tổng quan, tổng hợp dữ liệu từ các module khác, không có n
 - "Trận tiếp theo": trận đầu tiên có ngày sau hôm nay.
 - "Trận đã đấu": 4 trận gần nhất trong số các trận đã diễn ra.
 - Danh sách rút gọn cầu thủ.
-- Khối tóm tắt **quỹ của đợt thu gần nhất** (xem mục 7): tổng cần thu, tổng đã thu, còn thiếu, và số người theo từng trạng thái đóng.
+- Khối **quỹ của đội** (xem mục 7): tổng đã đóng, tổng đã chi, quỹ còn lại.
 
 ## 7. Đóng quỹ (`/contributions`, `/contributions/:id`)
+
+**Quỹ còn lại = Tổng đã đóng − Tổng đã chi**, tính chung cho cả đội, chỉ tính tiền đã đóng thật, không tính tiền còn thiếu. Không có số dư ban đầu: tiền đã chi từ trước phải nhập thành khoản chi. Ba số này hiện ở đầu trang danh sách đợt thu và ở Dashboard; database tự cộng từ từng giao dịch và từng khoản chi.
+
+### Đợt thu
 
 Mô hình 3 cấp: **Đợt thu quỹ (Contribution)** → **Nghĩa vụ đóng của từng cầu thủ (ContributionPlayer)** → **Giao dịch thanh toán (ContributionTransaction)**. Mọi thành viên trong đội đều **xem** được; chỉ **Admin của đội và SuperAdmin** được tạo, sửa, xóa đợt thu, ghi nhận thanh toán, và sửa, xóa giao dịch.
 
@@ -103,12 +107,35 @@ Mô hình 3 cấp: **Đợt thu quỹ (Contribution)** → **Nghĩa vụ đóng 
     - `exempt` (miễn giảm) không tự động suy ra — chỉ được set thủ công (ở nơi khác/DB), không có UI để gán trạng thái này trong code hiện tại.
   - **Lịch sử giao dịch**: nút "Lịch sử" ở đầu trang hiện mọi giao dịch của đợt; nút "Lịch sử" ở mỗi dòng chỉ hiện giao dịch của cầu thủ đó trong đợt đang xem. Ai trong đội cũng xem được cả hai.
   - **Sửa, xóa giao dịch**: icon trên mỗi dòng lịch sử, chỉ Admin và SuperAdmin thấy. Sửa được số tiền, ngày, hình thức, ghi chú; ghi nhầm người thì xóa rồi thu lại. Xóa là xóa hẳn, có hỏi lại. Đợt đã quá hạn vẫn sửa, xóa được. Mỗi lần sửa, xóa được ghi nhật ký (ai, lúc nào, giá trị cũ), chỉ xem được trong Supabase.
-  - Có API tính tổng hợp đợt thu (`getSummary`: tổng cần thu, tổng đã thu, còn thiếu, số người theo từng trạng thái) — dùng cho cả trang chi tiết và Dashboard.
 - Danh sách đợt thu (`ContributionsPage`) hiện luôn hiển thị trạng thái tĩnh "Đang mở" cho mọi đợt (chưa tính theo hạn đóng hay đã thu đủ chưa).
+
+### Khoản chi
+
+Tab "Khoản chi" cạnh tab "Đợt thu". Khoản chi trừ vào quỹ chung, không gắn với đợt thu nào. Cả đội **xem** được; chỉ **Admin của đội và SuperAdmin** được thêm, sửa, xóa.
+
+- Bắt buộc: nội dung, số tiền (lớn hơn 0), ngày chi, hình thức. Tùy chọn: ghi chú, ảnh hóa đơn.
+- Chi nhiều hơn số quỹ đang có thì form cảnh báo nhưng vẫn lưu được; quỹ còn lại thành số âm, màu đỏ.
+- Xóa là xóa hẳn, có hỏi lại, và xóa luôn ảnh. Mỗi lần sửa, xóa được ghi nhật ký (ai, lúc nào, giá trị cũ), chỉ xem được trong Supabase.
+- Người thao tác thấy số mới ngay; người khác thấy khi mở hoặc tải lại trang.
+
+### Export và import CSV
+
+Chỉ **Admin của đội và SuperAdmin**, kiểm tra ở database.
+
+- **Export** luôn xuất toàn bộ dữ liệu quỹ của đội ra một file, mở được bằng Excel và Google Sheets, gồm phần đầu mỗi thông tin một dòng (tên đội, lúc xuất, 3 số tổng, mã đội) và 2 bảng: đóng quỹ, khoản chi. Tiền dạng `1000000`, ngày dạng `30/12/2026`.
+  - Bảng đóng quỹ: mỗi lần đóng một dòng; người chưa đóng vẫn có một dòng. "Phải đóng" và "Đã đóng" lặp lại ở người đóng nhiều lần, nên muốn cộng tiền thì dùng cột "Số tiền lần này". Thông tin của đợt (mỗi người, hạn đóng, mô tả, lúc tạo) cũng lặp lại ở mọi dòng của đợt đó; đợt không có ai phải đóng có một dòng để trống phần cầu thủ.
+  - Các cột "Mã ..." ở cuối là để import lại đúng người, đúng đợt.
+  - Không có ảnh chứng minh và ảnh hóa đơn.
+- **Import** chỉ để khôi phục khi đã mất hết: nút chỉ bấm được khi đội **không còn đợt thu và khoản chi nào**. Vì vậy import lại cùng một file không tạo ra dòng trùng.
+  - Chọn file bằng nút hoặc kéo thả vào khung. File được kiểm tra trước. Có lỗi thì báo từng dòng theo số dòng trong Excel và không ghi gì. Không lỗi thì hiện số dòng sẽ thêm và số quỹ sau khi import, bấm xác nhận mới ghi.
+  - Ghi tất cả hoặc không ghi gì. Mọi số tổng được tính lại từ chi tiết; số tổng trong file lệch thì chỉ cảnh báo.
+  - Chỉ nhận file của đúng đội đó. Cầu thủ không còn trong app được tạo lại với mã cũ, ở trạng thái vô hiệu hóa.
+  - Tiền phải là số nguyên không âm, không có dấu ngăn cách.
 
 ## Ghi chú về trạng thái triển khai (chưa hoàn thiện / hạn chế đã biết)
 
 - Trang danh sách đợt thu quỹ chưa tính trạng thái "đã đóng đủ" / "quá hạn" thực tế — luôn hiển thị "Đang mở".
+- Import CSV không khôi phục được khi chỉ mất một phần dữ liệu quỹ.
 - Điểm danh không giữ lịch sử theo thời gian — lần lưu sau ghi đè lần lưu trước.
 - Phân quyền theo vai trò và tách dữ liệu theo đội được thực thi ở database (Supabase RLS); việc ẩn nút trên giao diện chỉ để dễ dùng. Mọi thành viên trong đội vẫn đọc được số điện thoại của nhau và mã mời của đội.
 - Không có đăng nhập bằng email nên không tự lấy lại mật khẩu được: phải nhờ Admin của đội (cầu thủ) hoặc SuperAdmin (Admin).

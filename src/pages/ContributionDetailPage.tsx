@@ -14,16 +14,16 @@ import dayjs from "dayjs";
 import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
 import { useTeamId } from "../contexts/TeamContext";
-import { formatMoney, validateContribution } from "../utils/contribution";
+import { formatMoney, statusLabels, validateContribution } from "../utils/contribution";
 import { ImageError } from "../utils/image";
 import type { ContributionFormErrors } from "../utils/contribution";
 import type { Contribution, ContributionPaymentStatus, ContributionPlayer, ImageChange, PaymentFormData } from "../types";
 
-const statusBadge: Record<ContributionPaymentStatus, { label: string; variant: "emerald" | "amber" | "gray" | "red" }> = {
-  paid: { label: "Đã đóng", variant: "emerald" },
-  partial: { label: "Đóng một phần", variant: "amber" },
-  exempt: { label: "Miễn giảm", variant: "gray" },
-  unpaid: { label: "Chưa đóng", variant: "red" },
+const statusVariant: Record<ContributionPaymentStatus, "emerald" | "amber" | "gray" | "red"> = {
+  paid: "emerald",
+  partial: "amber",
+  exempt: "gray",
+  unpaid: "red",
 };
 
 const getRemaining = (p: ContributionPlayer) => Math.max(p.amountDue - p.amountPaid, 0);
@@ -301,7 +301,7 @@ export const ContributionDetailPage: React.FC = () => {
             <div className="flex items-center justify-between gap-3">
               <span className="font-medium text-white truncate">{p.players?.name ?? "Unknown"}</span>
               <span className="shrink-0">
-                <Badge variant={statusBadge[p.status].variant}>{statusBadge[p.status].label}</Badge>
+                <Badge variant={statusVariant[p.status]}>{statusLabels[p.status]}</Badge>
               </span>
             </div>
             <dl className="grid grid-cols-3 gap-2 mt-3 text-[13px] xs:text-sm">
@@ -364,7 +364,7 @@ export const ContributionDetailPage: React.FC = () => {
                     {formatMoney(getRemaining(p))}
                   </td>
                   <td className="px-5 py-3.5 whitespace-nowrap">
-                    <Badge variant={statusBadge[p.status].variant}>{statusBadge[p.status].label}</Badge>
+                    <Badge variant={statusVariant[p.status]}>{statusLabels[p.status]}</Badge>
                   </td>
                   <td className="px-5 py-3.5">
                     <div className="flex justify-end gap-2">{renderActions(p)}</div>

@@ -128,16 +128,27 @@ end;
 $$;
 
 -- File không còn dòng nào dùng tới. Edge Function chỉ xóa những file hàm này trả về.
-create or replace function public.get_unused_images(p_bucket text, p_prefix text) returns setof text
-language sql stable set search_path = ''
-as $$
-  select o.name
-  from storage.objects o
-  where o.bucket_id = p_bucket
-    and starts_with(o.name, p_prefix)
-    and not exists (select 1 from public.players p where p.avatar_path = o.name)
-    and not exists (select 1 from public.contribution_transactions t where t.proof_path = o.name);
-$$;
+-- Đã có khoản chi thì giữ nguyên bản ở file 12: bản dưới đây không biết ảnh hóa đơn, nên ghi đè
+-- là ảnh hóa đơn đang dùng bị xóa.
+do $do$
+begin
+  if to_regclass('public.expenses') is not null
+     and to_regprocedure('public.get_unused_images(text, text)') is not null then
+    return;
+  end if;
+
+  create or replace function public.get_unused_images(p_bucket text, p_prefix text) returns setof text
+  language sql stable set search_path = ''
+  as $$
+    select o.name
+    from storage.objects o
+    where o.bucket_id = p_bucket
+      and starts_with(o.name, p_prefix)
+      and not exists (select 1 from public.players p where p.avatar_path = o.name)
+      and not exists (select 1 from public.contribution_transactions t where t.proof_path = o.name);
+  $$;
+end;
+$do$;
 
 -- ---------------------------------------------------------------
 -- 5. Cầu thủ lưu hồ sơ kèm avatar mới, hoặc xóa avatar (p_avatar_path trống). Hồ sơ và ảnh

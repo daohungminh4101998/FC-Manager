@@ -1,14 +1,10 @@
 import React, { useState } from 'react';
-import { ReceiptText } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Input, MoneyInput, Select } from '../ui/FormControls';
-import { ImagePicker } from '../ui/ImagePicker';
 import { Modal } from '../ui/Modal';
-import { useProofUrl } from './useProofUrl';
-import { methodLabels } from '../../utils/contribution';
+import { ProofPicker } from './ProofPicker';
+import { methodOptions } from '../../utils/contribution';
 import type { ImageChange, PaymentFormData, PaymentMethod } from '../../types';
-
-const methodOptions = Object.entries(methodLabels).map(([value, label]) => ({ value, label }));
 
 interface PaymentFormModalProps {
   title: string;
@@ -34,7 +30,6 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
   const [errors, setErrors] = useState<{ amount?: string; paidAt?: string }>({});
   const [isSaving, setIsSaving] = useState(false);
   const [proof, setProof] = useState<ImageChange>(undefined);
-  const savedProof = useProofUrl(proofPath);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,23 +94,7 @@ export const PaymentFormModal: React.FC<PaymentFormModalProps> = ({
           value={values.note}
           onChange={(e) => setValues({ ...values, note: e.target.value })}
         />
-        <ImagePicker
-          label="Ảnh chứng minh"
-          value={proof}
-          onChange={setProof}
-          hasSaved={!!proofPath}
-          savedUrl={savedProof.url}
-          renderPreview={(url) =>
-            url ? (
-              <img src={url} alt="Ảnh chứng minh" className="w-16 h-20 shrink-0 rounded-lg object-cover border border-white/10" />
-            ) : (
-              <span className="w-16 h-20 shrink-0 rounded-lg border border-dashed border-white/15 flex items-center justify-center text-white/30">
-                <ReceiptText className="w-6 h-6" />
-              </span>
-            )
-          }
-          disabled={isSaving}
-        />
+        <ProofPicker label="Ảnh chứng minh" savedPath={proofPath} value={proof} onChange={setProof} disabled={isSaving} />
         <div className="flex gap-3 justify-end pt-2">
           <Button type="button" onClick={handleClose} variant="secondary" disabled={isSaving}>
             Hủy
